@@ -9,6 +9,7 @@
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 #include <glm/gtc/matrix_transform.hpp>
+#include "file_access.hpp"
 
 #include <algorithm>
 #include <array>
@@ -21,9 +22,10 @@
 #include <memory>
 #include <stdexcept>
 #include <string_view>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
+#ifdef __APPLE__
+#include <locale>
+#include <sstream>
+#endif
 
 namespace ql {
 namespace {
@@ -132,7 +134,7 @@ void binaryStl(std::ifstream& input, string_view header, uint32_t count, Mesh& m
         const auto amount = std::min(count, 2048u);
         if (!input.read(block.data(), amount * 50)) throw runtime_error("STL 数据不完整");
         for (unsigned i = 0; i < amount; ++i) {
-            // Linux little-endian, records are not necessarily float-aligned.
+            // Little-endian records are not necessarily float-aligned.
             const auto* record = block.data() + 50 * i;
             vec3 p[3];
             for (int j = 0; j < 3; ++j) std::memcpy(&p[j].x, record + 12 * (j+1), 12);
@@ -166,14 +168,26 @@ void asciiStl(string_view data, Mesh& mesh) {
     auto expect = [&](string_view s) {
         if (!is(token(), s)) throw runtime_error("ASCII STL 结构不完整，缺少 " + string(s));
     };
+#ifdef __APPLE__
+    // Some Apple libc++ versions only provide integer from_chars overloads.
+    std::istringstream number;
+    number.imbue(std::locale::classic());
+#endif
     auto vector = [&]() {
         vec3 v;
         for (int i = 0; i < 3; ++i) {
             auto s = token();
+#ifdef __APPLE__
+            if (s.empty()) throw runtime_error("ASCII STL 缺少坐标");
+            number.clear();
+            number.str(string(s));
+            if (!(number >> v[i]) || !number.eof())
+#else
             if (!s.empty() && s.front() == '+') s.remove_prefix(1);
             if (s.empty()) throw runtime_error("ASCII STL 缺少坐标");
             auto result = std::from_chars(s.data(), s.data()+s.size(), v[i]);
             if (result.ec != std::errc{} || result.ptr != s.data()+s.size())
+#endif
                 throw runtime_error("ASCII STL 数值格式错误");
         }
         return v;
@@ -225,66 +239,63 @@ Scene stl(const fs::path& path) {
     }
     if (mesh.triangles.empty()) throw runtime_error("STL 中没有有效三角面");
     featureEdges(mesh);
-    scene.parts.push_back({path.stem().string(), {}, 0});
+    scene.parts.push_back({path.stem().u8string(), {}, 0});
     return scene;
 }
 
 // Assimp receives only a virtual basename. Resolve allowed sidecars one
 // component at a time relative to the model's directory, without symlinks.
 class ReadStream final : public Assimp::IOStream {
-    FILE* file;
-    size_t size;
+    files::Input input;
 public:
-    ReadStream(FILE* f, size_t bytes) : file(f), size(bytes) {}
-    ~ReadStream() override { std::fclose(file); }
-    size_t Read(void* out, size_t n, size_t count) override { return std::fread(out,n,count,file); }
+    explicit ReadStream(files::Input file) : input(std::move(file)) {}
+    size_t Read(void* out, size_t n, size_t count) override { return std::fread(out,n,count,input.stream.get()); }
     size_t Write(const void*, size_t, size_t) override { return 0; }
     aiReturn Seek(size_t offset, aiOrigin origin) override {
         int mode = origin == aiOrigin_END ? SEEK_END : origin == aiOrigin_CUR ? SEEK_CUR : SEEK_SET;
-        return std::fseek(file, static_cast<long>(offset), mode) ? aiReturn_FAILURE : aiReturn_SUCCESS;
+#ifdef _WIN32
+        return _fseeki64(input.stream.get(), static_cast<int64_t>(offset), mode) ? aiReturn_FAILURE : aiReturn_SUCCESS;
+#else
+        return std::fseek(input.stream.get(), static_cast<long>(offset), mode) ? aiReturn_FAILURE : aiReturn_SUCCESS;
+#endif
     }
-    size_t Tell() const override { return std::ftell(file); }
-    size_t FileSize() const override { return size; }
+    size_t Tell() const override {
+#ifdef _WIN32
+        return _ftelli64(input.stream.get());
+#else
+        return std::ftell(input.stream.get());
+#endif
+    }
+    size_t FileSize() const override { return input.size; }
     void Flush() override {}
 };
 
 class ModelIO final : public Assimp::IOSystem {
     fs::path source;
+    files::Directory directory;
     string alias;
     string format;
-    ReadStream* read(string name) const {
+    ReadStream* read(string name) const try {
         std::replace(name.begin(), name.end(), '\\', '/');
-        const fs::path rel(name);
-        int fd = -1;
-        constexpr int flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
+        files::Input input;
         if (name == alias) {
-            fd = ::open(source.c_str(), flags);
+            input = files::openModel(source);
         } else {
-            if (name.empty() || rel.is_absolute() || name.find(':') != string::npos) return nullptr;
-            auto suffix = rel.extension().string();
+            const auto rel = fs::u8path(name);
+            auto suffix = rel.extension().u8string();
             for (auto& c : suffix) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
             if (!(format == "obj" && suffix == ".mtl") &&
                 !((format == "gltf" || format == "glb") && suffix == ".bin")) return nullptr;
-            fd = ::open(source.parent_path().c_str(), flags | O_DIRECTORY);
-            for (auto it = rel.begin(); it != rel.end() && fd >= 0; ++it) {
-                if (*it == ".") continue;
-                int next = *it == ".." ? -1 : ::openat(fd, it->c_str(), flags |
-                    (std::next(it) == rel.end() ? 0 : O_DIRECTORY));
-                ::close(fd);
-                fd = next;
-            }
+            input = directory.open(rel);
         }
-        if (fd < 0) return nullptr;
-        struct stat info{};
-        if (!::fstat(fd, &info) && S_ISREG(info.st_mode) && info.st_size > 0) {
-            if (auto* f = ::fdopen(fd, "rb")) return new ReadStream(f, info.st_size);
-        }
-        ::close(fd);
+        if (!input.stream || !input.size) return nullptr;
+        return new ReadStream(std::move(input));
+    } catch (const fs::filesystem_error&) {
         return nullptr;
     }
 public:
     ModelIO(fs::path path, string name, string ext)
-        : source(std::move(path)), alias(std::move(name)), format(std::move(ext)) {}
+        : source(std::move(path)), directory(source.parent_path()), alias(std::move(name)), format(std::move(ext)) {}
     bool Exists(const char* path) const override {
         std::unique_ptr<ReadStream> file(read(path));
         return bool(file);
@@ -299,10 +310,16 @@ public:
 // Assimp 5.3 leaves 3MF coordinates in the source units. Read only the
 // document header and limit total uncompressed size before invoking Assimp.
 float threeMfScale(const fs::path& path) {
+    files::ArchiveLocale locale;
     std::unique_ptr<archive, decltype(&archive_read_free)> reader(archive_read_new(), archive_read_free);
     auto* a = reader.get();
+    if (!a) throw std::bad_alloc{};
     archive_read_support_format_zip_seekable(a);
+#ifdef _WIN32
+    if (archive_read_open_filename_w(a, path.c_str(), 65536) != ARCHIVE_OK)
+#else
     if (archive_read_open_filename(a, path.c_str(), 65536) != ARCHIVE_OK)
+#endif
         throw runtime_error("3MF 压缩包无法打开");
     archive_entry* entry;
     int status;
@@ -314,8 +331,8 @@ float threeMfScale(const fs::path& path) {
         if (bytes < 0 || uint64_t(bytes) > (1ull << 30) - total)
             throw runtime_error("3MF 解压后过大，请先简化模型");
         total += bytes;
-        const auto* name = archive_entry_pathname(entry);
-        if (!name || fs::path(name).extension() != ".model") continue;
+        const auto* name = archive_entry_pathname_utf8(entry);
+        if (!name || fs::u8path(name).extension() != ".model") continue;
         ++models;
         std::array<char, 16384> buffer;
         auto n = archive_read_data(a, buffer.data(), buffer.size());
@@ -395,7 +412,7 @@ Mesh convert(const aiMesh& input, bool linear) {
     return mesh;
 }
 
-Scene exchange(const fs::path& path, const string& ext) {
+Scene readExchange(const fs::path& path, const string& ext) {
     Scene scene;
     scene.format = ext == "gltf" ? "glTF" : ext;
     if (ext != "gltf") for (char& c : scene.format) if (c >= 'a' && c <= 'z') c -= 'a' - 'A';
@@ -404,7 +421,7 @@ Scene exchange(const fs::path& path, const string& ext) {
     if (scale) scene.unit = "mm";
     else scale = 1;
     Assimp::Importer reader;
-    const string alias = path.stem().string() + "." + ext;
+    const string alias = path.stem().u8string() + "." + ext;
     reader.SetIOHandler(new ModelIO(path, alias, ext));
     const auto* data = reader.ReadFile(alias, aiProcess_Triangulate | aiProcess_GenNormals |
                                             aiProcess_ValidateDataStructure);
@@ -438,7 +455,7 @@ Scene exchange(const fs::path& path, const string& ext) {
             part.mesh = ids[idx];
             part.transform = world;
             part.name = name.empty() || name.front() == '<' ? src.mName.C_Str() : name;
-            if (part.name.empty()) part.name = path.stem().string();
+            if (part.name.empty()) part.name = path.stem().u8string();
             part.group = group;
             if (src.mMaterialIndex < data->mNumMaterials) {
                 auto& mat = *data->mMaterials[src.mMaterialIndex];
@@ -461,10 +478,10 @@ Scene exchange(const fs::path& path, const string& ext) {
 
 Scene importMesh(const std::string& path, const std::string& ext) {
     try {
-        auto file = fs::canonical(path);
+        auto file = fs::canonical(fs::u8path(path));
         if (!fs::is_regular_file(file)) throw runtime_error("请选择普通模型文件");
         if (ext == "stl") return stl(file);
-        return exchange(file, ext);
+        return readExchange(file, ext);
     } catch (const fs::filesystem_error&) {
         throw runtime_error("模型文件不存在或无法访问");
     } catch (const std::bad_alloc&) {

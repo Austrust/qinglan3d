@@ -1,29 +1,17 @@
 #include "sw/assembly.hpp"
 #include "sw/ole.hpp"
+#include "file_access.hpp"
 #include <filesystem>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 namespace ql::sw {
 namespace {
 namespace fs=std::filesystem;
-struct File {
-    int fd;
-    ~File() { if(fd>=0) close(fd); }
-};
-Streams load(int dir,const std::string& path,Budget& budget,bool external=false) {
-    File f{openat(dir,path.c_str(),O_RDONLY|O_CLOEXEC|O_NONBLOCK|(external?O_NOFOLLOW:0))};
-    struct stat st{};
-    if(f.fd<0 || fstat(f.fd,&st) || !S_ISREG(st.st_mode) || st.st_size<8) throw BadRecord{};
-    if(!budget.files || st.st_size>1024ll*1024*1024) limit();
+Streams load(files::Input file,Budget& budget) {
+    if(!file.stream || file.size<8) throw BadRecord{};
+    if(!budget.files || file.size>1024ull*1024*1024) limit();
     --budget.files;
-    Bytes data(st.st_size);
-    for(size_t pos=0;pos<data.size();) {
-        auto count=read(f.fd,data.data()+pos,data.size()-pos);
-        if(count<=0) throw BadRecord{};
-        pos+=count;
-    }
+    Bytes data(file.size);
+    if(std::fread(data.data(),1,data.size(),file.stream.get())!=data.size()) throw BadRecord{};
     if(view(data).substr(0,8)=="\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1") {
         auto out=oleStreams(data);
         for(auto& kv:out) {
@@ -171,15 +159,15 @@ struct Importer {
                 }
             }
         } catch(BadRecord&) { incomplete=true; }
-        File folder{open((source.has_parent_path()?source.parent_path():fs::path(".")).c_str(),O_DIRECTORY|O_RDONLY|O_CLOEXEC)};
+        files::Directory folder(source.has_parent_path()?source.parent_path():fs::path("."),true);
         std::map<std::string,std::optional<Shape>> tried;
         for(auto& item:tree.leaves) {
             if(!models.count(item.model)) {
                 auto local=sibling(item.file);
-                if(!local.empty() && folder.fd>=0) {
+                if(!local.empty()) {
                     if(!tried.count(local)) {
                         tried[local]={};
-                        try { tried[local]=part(load(folder.fd,local,budget,true)); }
+                        try { tried[local]=part(load(folder.open(fs::u8path(local)),budget)); }
                         catch(BadRecord&) {} catch(const std::runtime_error&) {}
                     }
                     if(tried[local]) { models[item.model]=*tried[local]; ++external; }
@@ -197,12 +185,13 @@ struct Importer {
 namespace ql {
 Scene importSolidWorks(const std::string& path,const std::string& ext) try {
     sw::Importer importer;
-    auto data=sw::load(AT_FDCWD,path,importer.budget);
+    auto source=std::filesystem::u8path(path);
+    auto data=sw::load(files::openModel(source,true),importer.budget);
     auto& scene=importer.scene;
     scene.format=ext=="sldasm"?"SOLIDWORKS SLDASM":"SOLIDWORKS SLDPRT";
     scene.unit="mm";
-    if(ext=="sldasm") importer.assembly(data,path);
-    else if(auto shape=importer.part(data)) importer.place({std::filesystem::path(path).stem().string(),"",""},*shape);
+    if(ext=="sldasm") importer.assembly(data,source);
+    else if(auto shape=importer.part(data)) importer.place({source.stem().u8string(),"",""},*shape);
     if(scene.parts.empty()) throw std::runtime_error(ext=="sldasm"?"未找到可定位的装配组件。请将引用零件放到装配同目录，或在 SOLIDWORKS 中保存显示数据。":"未找到有效的 SOLIDWORKS 零件显示网格，请重新保存显示数据或导出 STEP。");
     if(importer.missing) scene.note="缺少网格或有效位置，已跳过 "+std::to_string(importer.missing)+" 个组件。";
     if(importer.incomplete) scene.note+="装配记录不完整，部分组件可能未显示。";

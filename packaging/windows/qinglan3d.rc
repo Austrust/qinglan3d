@@ -1,0 +1,29 @@
+// windres can discard command-line quotes. Derive the string from the tuple.
+#define QL_STRING(x) #x
+#define QL_VERSION_PARTS(major,minor,patch,build) QL_STRING(major.minor.patch)
+#define QL_VERSION_TEXT(tuple) QL_VERSION_PARTS(tuple)
+
+1 ICON "qinglan3d.ico"
+1 24 "qinglan3d.manifest"
+
+1 VERSIONINFO
+ FILEVERSION QL_FILE_VERSION
+ PRODUCTVERSION QL_FILE_VERSION
+ FILEOS 0x40004
+ FILETYPE 1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "Qinglan 3D"
+            VALUE "FileVersion", QL_VERSION_TEXT(QL_FILE_VERSION)
+            VALUE "ProductName", "Qinglan 3D"
+            VALUE "ProductVersion", QL_VERSION_TEXT(QL_FILE_VERSION)
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

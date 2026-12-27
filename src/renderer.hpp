@@ -27,6 +27,13 @@ class Renderer {
     void releaseMeshes();
     void releaseBuffer();
 public:
+#ifdef __APPLE__
+    // GDK Quartz creates an NSOpenGLProfileVersion3_2Core context.
+    static constexpr int requiredGL = 32;
+#else
+    static constexpr int requiredGL = 33;
+#endif
+    static const char* driverHelp();
     bool dirty = true;
     void release();
     void render(const View& view, int scale);

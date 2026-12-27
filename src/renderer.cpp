@@ -10,7 +10,7 @@ using namespace glm;
 namespace ql {
 namespace {
 constexpr int shadowSize = 1536;
-constexpr auto fullScreen = R"glsl(#version 330 core
+constexpr auto fullScreen = R"glsl(
 out vec2 uv;
 void main() {
     vec2 v = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
@@ -18,7 +18,7 @@ void main() {
     gl_Position = vec4(v, 0, 1);
 })glsl";
 
-constexpr auto backdrop = R"glsl(#version 330 core
+constexpr auto backdrop = R"glsl(
 in vec2 uv;
 out vec4 color;
 uniform bool dark, grid;
@@ -48,10 +48,10 @@ void main() {
     color = vec4(bg,1);
 })glsl";
 
-constexpr auto geometryVertex = R"glsl(#version 330 core
-layout(location=0) in vec3 position;
-layout(location=1) in vec3 normal;
-layout(location=2) in vec4 vcolor;
+constexpr auto geometryVertex = R"glsl(
+in vec3 position;
+in vec3 normal;
+in vec4 vcolor;
 uniform mat4 model, vp, lightVP;
 uniform mat3 normalMat;
 uniform vec4 plane;
@@ -68,7 +68,7 @@ void main() {
     shadowCoord = (lightVP * w).xyz * .5 + .5;
 })glsl";
 
-constexpr auto material = R"glsl(#version 330 core
+constexpr auto material = R"glsl(
 in vec3 n, base, shadowCoord;
 in float cut;
 uniform bool selected, xray, wire, shadows, clipping;
@@ -104,8 +104,8 @@ void main() {
     color = vec4(min(vec3(1),rgb), xray ? (selected?.58:.19) : 1.);
 })glsl";
 
-constexpr auto simpleVertex = R"glsl(#version 330 core
-layout(location=0) in vec3 position;
+constexpr auto simpleVertex = R"glsl(
+in vec3 position;
 uniform mat4 model, vp;
 uniform vec4 plane;
 void main() {
@@ -113,16 +113,16 @@ void main() {
     gl_ClipDistance[0] = dot(plane,w);
     gl_Position = vp * w;
 })glsl";
-constexpr auto flatColor = R"glsl(#version 330 core
+constexpr auto flatColor = R"glsl(
 uniform vec4 tint;
 out vec4 color;
 void main() { color = tint; })glsl";
-constexpr auto depthOnly = R"glsl(#version 330 core
+constexpr auto depthOnly = R"glsl(
 void main() {})glsl";
 
 // A parity stencil marks rays through the interior of the clipped solid.
 // Draw the cut at its actual depth so uncut, nearer pieces occlude it.
-constexpr auto capFragment = R"glsl(#version 330 core
+constexpr auto capFragment = R"glsl(
 in vec2 uv;
 out vec4 color;
 uniform mat4 inverseVP;
@@ -144,7 +144,8 @@ void main() {
 
 GLuint compile(GLenum type, const char* source) {
     auto shader = glCreateShader(type);
-    glShaderSource(shader,1,&source,nullptr);
+    const char* parts[] = {Renderer::requiredGL == 32 ? "#version 150\n" : "#version 330 core\n",source};
+    glShaderSource(shader,2,parts,nullptr);
     glCompileShader(shader);
     GLint ok = 0;
     glGetShaderiv(shader,GL_COMPILE_STATUS,&ok);
@@ -160,6 +161,11 @@ GLuint program(const char* vertex, const char* fragment) {
     auto vert = compile(GL_VERTEX_SHADER,vertex), frag = compile(GL_FRAGMENT_SHADER,fragment);
     auto p = glCreateProgram();
     glAttachShader(p,vert); glAttachShader(p,frag);
+    // GLSL 1.50 has no layout(location=...). Set the VAO contract once at link time.
+    glBindAttribLocation(p,0,"position");
+    glBindAttribLocation(p,1,"normal");
+    glBindAttribLocation(p,2,"vcolor");
+    glBindFragDataLocation(p,0,"color");
     glLinkProgram(p);
     glDeleteShader(vert); glDeleteShader(frag);
     GLint ok = 0;
@@ -180,9 +186,19 @@ void set(GLuint p, const char* key, const vec4& v) { glUniform4fv(loc(p,key),1,v
 void set(GLuint p, const char* key, const vec3& v) { glUniform3fv(loc(p,key),1,value_ptr(v)); }
 } // namespace
 
+const char* Renderer::driverHelp() {
+#if defined(__APPLE__)
+    return "需要 OpenGL 3.2 Core。请在 macOS 图形桌面上运行。";
+#elif defined(_WIN32)
+    return "需要桌面 OpenGL 3.3。请安装或更新显卡厂商提供的驱动程序。";
+#else
+    return "需要 OpenGL 3.3。请检查显卡驱动，或在终端执行 qinglan3d --software。";
+#endif
+}
+
 void Renderer::init() {
-    if (!epoxy_is_desktop_gl() || epoxy_gl_version() < 33)
-        throw std::runtime_error("需要 OpenGL 3.3。可用 qinglan3d --software 尝试 Mesa 软件渲染。");
+    if (!epoxy_is_desktop_gl() || epoxy_gl_version() < requiredGL)
+        throw std::runtime_error(driverHelp());
     solid = program(geometryVertex,material);
     line = program(simpleVertex,flatColor);
     background = program(fullScreen,backdrop);
@@ -205,7 +221,7 @@ void Renderer::init() {
     glReadBuffer(GL_NONE);
     glBindTexture(GL_TEXTURE_2D,0);
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-        throw std::runtime_error("当前驱动无法创建 OpenGL 深度缓冲区，请尝试 --software。");
+        throw std::runtime_error(std::string("当前驱动无法创建 OpenGL 深度缓冲区。")+driverHelp());
 }
 
 void Renderer::releaseBuffer() {
@@ -234,7 +250,7 @@ void Renderer::resize(int w, int h) {
         }
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE) break;
         releaseBuffer();
-        if (!samples) throw std::runtime_error("无法创建渲染缓冲区，请减小窗口或尝试 --software。");
+        if (!samples) throw std::runtime_error(std::string("无法创建渲染缓冲区，请尝试减小窗口。")+driverHelp());
         samples = 0;
     }
 }

@@ -6,7 +6,7 @@
 namespace ql {
 using namespace ui;
 namespace {
-enum Column { Name, Index, Picture, Eye, Foreground, Tooltip, Weight, NColumns };
+enum Column { Name, Index, Visible, Foreground, Tooltip, Weight, NColumns };
 std::string fold(const std::string& s) {
     auto data=g_utf8_casefold(s.c_str(),s.size());std::string text(data);g_free(data);return text;
 }
@@ -41,7 +41,7 @@ void App::buildSidebar(Widget body) {
     auto* scroll=add(side,gtk_scrolled_window_new(nullptr,nullptr),true);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),GTK_POLICY_NEVER,GTK_POLICY_AUTOMATIC);
     gtk_widget_set_margin_start(scroll,7);gtk_widget_set_margin_end(scroll,5);
-    store=gtk_tree_store_new(NColumns,G_TYPE_STRING,G_TYPE_INT,GDK_TYPE_PIXBUF,GDK_TYPE_PIXBUF,
+    store=gtk_tree_store_new(NColumns,G_TYPE_STRING,G_TYPE_INT,G_TYPE_BOOLEAN,
                              G_TYPE_STRING,G_TYPE_STRING,G_TYPE_INT);
     tree=gtk_tree_view_new_with_model(GTK_TREE_MODEL(store));g_object_unref(store);
     auto* tv=GTK_TREE_VIEW(tree);
@@ -50,19 +50,33 @@ void App::buildSidebar(Widget body) {
     gtk_tree_view_set_tooltip_column(tv,Tooltip);
     auto* col=gtk_tree_view_column_new();
     auto* image=gtk_cell_renderer_pixbuf_new();auto* title=gtk_cell_renderer_text_new();
+    // Each scale needs just four shared surfaces, even for very large assemblies.
+    onScale(tree,[this](int scale){
+        for (auto* surface:{eyeOn,eyeOff,folder,cube}) if (surface) cairo_surface_destroy(surface);
+        eyeOn=icon("eye",16,"#748c9a",scale);eyeOff=icon("hidden",16,"#b2bfc8",scale);
+        folder=icon("assembly",16,"#107c77",scale);cube=icon("cube",16,"#658299",scale);
+        gtk_widget_queue_draw(tree);
+    });
+    auto setIcon=+[](GtkTreeViewColumn* column,GtkCellRenderer* cell,GtkTreeModel* model,GtkTreeIter* row,gpointer data){
+        auto& a=*static_cast<App*>(data);
+        int index=-2;gboolean visible=FALSE;
+        gtk_tree_model_get(model,row,Index,&index,Visible,&visible,-1);
+        auto* surface=column==a.eyeColumn?(visible?a.eyeOn:a.eyeOff):(index<0?a.folder:a.cube);
+        g_object_set(cell,"surface",index==-2?nullptr:surface,nullptr);
+    };
     g_object_set(title,"ellipsize",PANGO_ELLIPSIZE_END,"ypad",3,"xpad",5,nullptr);
     gtk_tree_view_column_pack_start(col,image,FALSE);gtk_tree_view_column_pack_start(col,title,TRUE);
-    gtk_tree_view_column_set_attributes(col,image,"pixbuf",Picture,nullptr);
+    gtk_tree_view_column_set_cell_data_func(col,image,setIcon,this,nullptr);
     gtk_tree_view_column_set_attributes(col,title,"text",Name,"foreground",Foreground,"weight",Weight,nullptr);
     gtk_tree_view_column_set_sizing(col,GTK_TREE_VIEW_COLUMN_FIXED);
     gtk_tree_view_column_set_fixed_width(col,172);gtk_tree_view_column_set_expand(col,TRUE);
     gtk_tree_view_append_column(tv,col);
-    eyeColumn=gtk_tree_view_column_new_with_attributes("显示",gtk_cell_renderer_pixbuf_new(),"pixbuf",Eye,nullptr);
+    auto* eye=gtk_cell_renderer_pixbuf_new();
+    eyeColumn=gtk_tree_view_column_new_with_attributes("显示",eye,nullptr);
+    gtk_tree_view_column_set_cell_data_func(eyeColumn,eye,setIcon,this,nullptr);
     gtk_tree_view_column_set_sizing(eyeColumn,GTK_TREE_VIEW_COLUMN_FIXED);
     gtk_tree_view_column_set_fixed_width(eyeColumn,32);gtk_tree_view_append_column(tv,eyeColumn);
     gtk_tree_view_set_fixed_height_mode(tv,TRUE);
-    eyeOn=icon("eye",16,"#748c9a");eyeOff=icon("hidden",16,"#b2bfc8");
-    folder=icon("assembly",16,"#107c77");cube=icon("cube",16,"#658299");
     g_signal_connect(gtk_tree_view_get_selection(tv),"changed",G_CALLBACK(+[](GtkTreeSelection* selection,App* a){
         if (a->updating || !a->doc) return;
         GtkTreeIter iter;int index=-1;
@@ -77,12 +91,13 @@ void App::buildSidebar(Widget body) {
         auto ok=gtk_tree_model_get_iter(GTK_TREE_MODEL(a->store),&iter,path);
         gtk_tree_path_free(path);
         if (!ok || !a->doc) return FALSE;
-        if (column==a->eyeColumn && event->button==1) {
+        auto button=pointerButton(event);
+        if (column==a->eyeColumn && button==GDK_BUTTON_PRIMARY) {
             if (event->type==GDK_BUTTON_PRESS) a->toggleRow(iter);
             return TRUE;
         }
         int index=-1;gtk_tree_model_get(GTK_TREE_MODEL(a->store),&iter,Index,&index,-1);
-        if (event->button==3 && index>=0) {
+        if (button==GDK_BUTTON_SECONDARY && index>=0) {
             a->select(index);
             popup(w,{{"聚焦选中零件",[a]{a->fit(a->view.selected);}}, {"只看此件    I",[a]{a->isolateSelected();}},
                      {"隐藏    H",[a]{a->hideSelected();}}, {"全部显示    A",[a]{a->showAll();}}, {"",{}},
@@ -144,7 +159,7 @@ void App::populate() {
             if (fresh) {
                 auto name=part.group.substr(start,end-start);
                 gtk_tree_store_append(store,&it->second,parent);
-                gtk_tree_store_set(store,&it->second,Name,name.c_str(),Index,-1,Picture,folder,Eye,eyeOn,
+                gtk_tree_store_set(store,&it->second,Name,name.c_str(),Index,-1,Visible,TRUE,
                                    Tooltip,path.c_str(),Foreground,"#2f4c60",Weight,PANGO_WEIGHT_SEMIBOLD,-1);
             }
             parent=&it->second;
@@ -152,7 +167,7 @@ void App::populate() {
             start=end+3;
         }
         gtk_tree_store_append(store,&rows[i],parent);
-        gtk_tree_store_set(store,&rows[i],Name,part.name.c_str(),Index,int(i),Picture,cube,Tooltip,full.c_str(),Weight,PANGO_WEIGHT_NORMAL,-1);
+        gtk_tree_store_set(store,&rows[i],Name,part.name.c_str(),Index,int(i),Tooltip,full.c_str(),Weight,PANGO_WEIGHT_NORMAL,-1);
         listed[i]=true; ++kept;
     }
     text(count,std::to_string(kept));
@@ -176,7 +191,7 @@ void App::refreshTree() {
             int index=-1;gtk_tree_model_get(model,&it,Index,&index,-1);
             if (index==-2) continue;
             bool visible=index<0?self(self,&it):!view.hidden[index];
-            gtk_tree_store_set(store,&it,Eye,visible?eyeOn:eyeOff,Foreground,visible?(index<0?"#294357":"#405769"):"#9aabb5",-1);
+            gtk_tree_store_set(store,&it,Visible,visible,Foreground,visible?(index<0?"#294357":"#405769"):"#9aabb5",-1);
             any|=visible;
         } while (gtk_tree_model_iter_next(model,&it));
         return any;
@@ -246,7 +261,7 @@ void App::updateLabels() {
     text(footerInfo,prefix+std::to_string(n)+" / "+std::to_string(view.hidden.size())+" 个零件可见   ·   "+geometry+
          (doc->scene.unit.empty() && units.label.empty()?"   ·   未注明单位":""));
     tip(footerInfo,gtk_label_get_text(GTK_LABEL(footerInfo)));
-    text(fileName,utf8(std::filesystem::path(doc->path).filename().string()));tip(fileName,utf8(doc->path));
+    text(fileName,utf8(std::filesystem::u8path(doc->path).filename().u8string()));tip(fileName,utf8(doc->path));
     text(fileType,doc->scene.format+"   ·   "+bytes(doc->bytes)+(history.empty()?"":"   ·   已分割"));
     text(timing,(doc->cached?std::string("缓存 "):std::string("读取 "))+std::to_string(std::lround(doc->seconds*1000))+" ms");
     tip(timing,"模型读取用时，未计入界面启动和首帧绘制");

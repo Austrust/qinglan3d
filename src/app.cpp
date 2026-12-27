@@ -17,6 +17,13 @@ GtkWidget* layer(GtkWidget* parent,GtkWidget* child,GtkAlign h=GTK_ALIGN_CENTER,
 }
 }
 
+void App::openFile(std::string path) {
+    if (path.empty() || !opt.snapshot.empty()) return;
+    if (!ready) {opt.path=std::move(path);return;}
+    gtk_window_present(GTK_WINDOW(window));
+    load(std::move(path));
+}
+
 int App::run() {
     prefs(false);
     build();
@@ -27,7 +34,7 @@ int App::run() {
     gtk_widget_grab_focus(gl);
     if (!opt.path.empty()) load(opt.path,opt.refresh);
     gtk_main();
-    for (auto* pix:{eyeOn,eyeOff,folder,cube}) if (pix) g_object_unref(pix);
+    for (auto* surface:{eyeOn,eyeOff,folder,cube}) if (surface) cairo_surface_destroy(surface);
     return status;
 }
 
@@ -52,7 +59,7 @@ void App::build() {
     if (monitor) gdk_monitor_get_workarea(monitor,&area);
     gtk_window_set_default_size(GTK_WINDOW(window),std::min(1320,int(area.width*.90)),std::min(850,int(area.height*.88)));
     gtk_window_set_position(GTK_WINDOW(window),GTK_WIN_POS_CENTER);
-    gtk_widget_set_size_request(window,830,530);
+    gtk_widget_set_size_request(window,std::min(830,int(area.width*.95)),std::min(530,int(area.height*.90)));
     auto* root=box(true);gtk_container_add(GTK_CONTAINER(window),root);
     buildHeader(root);
     buildRibbon(root);
@@ -74,7 +81,7 @@ void App::buildHeader(Widget root) {
     auto* bar=add(root,box(false,4,"top"));
     add(bar,picture(asset("qinglan3d.svg"),35));
     auto* name=add(bar,label("轻览 3D","brand"));gtk_widget_set_margin_start(name,4);
-    add(bar,button("open","打开","打开模型  Ctrl+O",[this]{openDialog();},false,"solid"));
+    add(bar,button("open","打开","打开模型  "+shortcut("O"),[this]{openDialog();},false,"solid"));
     openRecent=add(bar,button("time","","最近打开",[this]{recentMenu();}));
     divider(bar);
     sideToggle=add(bar,button("tree","","模型结构  Tab",[this]{
@@ -89,7 +96,7 @@ void App::buildHeader(Widget root) {
         },true));
     }
     space(bar);
-    shot=add(bar,button("capture","截图","保存带标注的视口截图  Ctrl+Shift+S",[this]{screenshot();}));
+    shot=add(bar,button("capture","截图","保存带标注的视口截图  "+shortcut("Shift+S"),[this]{screenshot();}));
     divider(bar);
     menu=add(bar,button("menu","","打开菜单和快捷键说明",[this]{mainMenu();}));
 }
@@ -170,7 +177,7 @@ void App::buildRibbon(Widget root) {
     splitBodies=add(p,button("assembly","按连通体拆分","分离未通过边相连接的网格",[this]{doSplit(false);},false,"outline"));
     divider(p);
     exportPart=add(p,button("save","导出零件 STL","仅导出选中件的网格，保留装配原位置",[this]{exportSelected();},false,"sm"));
-    undoButton=add(p,button("undo","撤销","撤销最近一次分割  Ctrl+Z",[this]{undo();},false,"sm"));
+    undoButton=add(p,button("undo","撤销","撤销最近一次分割  "+shortcut("Z"),[this]{undo();},false,"sm"));
     space(p);
 }
 
@@ -178,13 +185,16 @@ void App::buildViewport(Widget body) {
     overlay=add(body,gtk_overlay_new(),true);
     gl=gtk_gl_area_new();
     gtk_gl_area_set_use_es(GTK_GL_AREA(gl),FALSE);
-    gtk_gl_area_set_required_version(GTK_GL_AREA(gl),3,3);
+    gtk_gl_area_set_required_version(GTK_GL_AREA(gl),Renderer::requiredGL/10,Renderer::requiredGL%10);
+#if defined(_WIN32) || defined(__APPLE__)
+    // Ask GTK for RGBA8 to match the multisample resolve target on strict drivers.
+    gtk_gl_area_set_has_alpha(GTK_GL_AREA(gl),TRUE);
+#endif
     gtk_gl_area_set_auto_render(GTK_GL_AREA(gl),FALSE);
     gtk_widget_set_can_focus(gl,TRUE);
     gtk_container_add(GTK_CONTAINER(overlay),gl);
     hud=layer(overlay,gtk_drawing_area_new(),GTK_ALIGN_FILL,GTK_ALIGN_FILL);
-    // GtkGLArea is windowless. Receive all pointer events in the HUD window,
-    // whose coordinates match the logical viewport on both X11 and Wayland.
+    // Keep HUD events in logical coordinates. Only the framebuffer uses device pixels.
     gtk_widget_set_can_focus(hud,TRUE);
     floating=layer(overlay,box(false,1,"floating"),GTK_ALIGN_CENTER,GTK_ALIGN_END);
     gtk_widget_set_margin_bottom(floating,20);
@@ -213,7 +223,7 @@ void App::buildViewport(Widget body) {
     auto* hint=add(intro,label("STEP  ·  STL  ·  SOLIDWORKS 零件与装配  ·  IGES  ·  3MF  ·  OBJ  ·  GLB","hint"));
     gtk_widget_set_halign(hint,GTK_ALIGN_CENTER);
     auto* buttons=add(intro,box(false,12));gtk_widget_set_halign(buttons,GTK_ALIGN_CENTER);gtk_widget_set_margin_top(buttons,14);
-    add(buttons,button("open","打开模型","Ctrl+O",[this]{openDialog();},false,"solid"));
+    add(buttons,button("open","打开模型",shortcut("O"),[this]{openDialog();},false,"solid"));
     add(buttons,button("cube","查看示例装配","打开 QL-32 轴承座",[this]{sample();},false,"outline"));
     space(welcome);
 

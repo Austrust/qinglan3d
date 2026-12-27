@@ -11,6 +11,9 @@
 #include <Bnd_Box.hxx>
 #include <GProp_GProps.hxx>
 #include <IGESCAFControl_Reader.hxx>
+#include <NCollection_DataMap.hxx>
+#include <NCollection_Map.hxx>
+#include <NCollection_Sequence.hxx>
 #include <OSD_ThreadPool.hxx>
 #include <Poly_PolygonOnTriangulation.hxx>
 #include <Quantity_Color.hxx>
@@ -20,7 +23,7 @@
 #include <TDF_Tool.hxx>
 #include <TDocStd_Document.hxx>
 #include <TopExp_Explorer.hxx>
-#include <TopTools_MapOfShape.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
@@ -32,6 +35,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <pugixml.hpp>
 #include <tbb/global_control.h>
+#include "file_access.hpp"
 
 #include <algorithm>
 #include <array>
@@ -46,8 +50,11 @@
 
 namespace ql {
 namespace {
+namespace fs=std::filesystem;
 using ShapeTool = XCAFDoc_ShapeTool;
 using Error = std::runtime_error;
+using Labels=NCollection_Sequence<TDF_Label>;
+using ShapeSet=NCollection_Map<TopoDS_Shape,TopTools_ShapeMapHasher>;
 
 std::string labelName(const TDF_Label& l) {
     Handle(TDataStd_Name) n;
@@ -127,7 +134,7 @@ bool readColor(const Handle(XCAFDoc_ColorTool)& tool,const TDF_Label& l,glm::vec
 
 using Colors=NCollection_DataMap<TopoDS_Shape,glm::u8vec4,TopTools_ShapeMapHasher>;
 void subColors(const Handle(XCAFDoc_ColorTool)& tool,const TDF_Label& def,Colors& colors) {
-    TDF_LabelSequence subs;
+    Labels subs;
     ShapeTool::GetSubShapes(def,subs);
     // A face style takes precedence over its enclosing solid's style.
     for(int pass=0;pass<2;++pass) for(int i=1;i<=subs.Length();++i) {
@@ -148,7 +155,7 @@ struct Builder {
     size_t visits=0;
     explicit Builder(bool high):fine(high) {}
 
-    void faceMesh(Mesh& mesh,const TopoDS_Face& face,TopTools_MapOfShape& seen,const Colors& styles) {
+    void faceMesh(Mesh& mesh,const TopoDS_Face& face,ShapeSet& seen,const Colors& styles) {
         TopLoc_Location loc;
         const auto& tri=BRep_Tool::Triangulation(face,loc);
         if(tri.IsNull() || !tri->NbTriangles()) {partial=true;return;}
@@ -228,7 +235,7 @@ struct Builder {
         BRepMesh_IncrementalMesh mesher(shape,tolerance,false,fine?.105:.225,true);
         Colors styles;
         if(!def.IsNull()) subColors(tool,def,styles);
-        TopTools_MapOfShape seen;
+        ShapeSet seen;
         Mesh m;
         for(TopExp_Explorer f(shape,TopAbs_FACE);f.More();f.Next()) {
             try {faceMesh(m,TopoDS::Face(f.Current()),seen,styles);}
@@ -252,7 +259,7 @@ struct Builder {
         if(name.empty()) name=(ShapeTool::IsAssembly(def)?"装配 ":"零件 ")+std::to_string(def.Tag());
         readColor(tool,def,color);
         if(def!=node) readColor(tool,node,color);
-        TDF_LabelSequence children;
+        Labels children;
         if(ShapeTool::GetComponents(def,children)) {
             if(!group.empty()) group+=" / ";
             group+=name;
@@ -276,7 +283,8 @@ struct Builder {
 
 // No member is extracted to disk. Count actual bytes, including ignored entries.
 using Files=std::unordered_map<std::string,std::string>;
-Files unpack(const std::string& path,bool fc) {
+Files unpack(const fs::path& path,bool fc) {
+    files::ArchiveLocale locale;
     constexpr size_t limit=512ull<<20;
     unsigned char sig[2]{};
     std::ifstream input(path,std::ios::binary);
@@ -284,9 +292,15 @@ Files unpack(const std::string& path,bool fc) {
     bool gzip=!fc && sig[0]==0x1f && sig[1]==0x8b;
     std::unique_ptr<archive,decltype(&archive_read_free)> ar(archive_read_new(),archive_read_free);
     auto a=ar.get();
+    if(!a) throw std::bad_alloc{};
     if(gzip) {archive_read_support_filter_gzip(a);archive_read_support_format_raw(a);}
     else archive_read_support_format_zip(a);
-    if(archive_read_open_filename(a,path.c_str(),65536)!=ARCHIVE_OK) throw Error("压缩格式无效");
+#ifdef _WIN32
+    int opened=archive_read_open_filename_w(a,path.c_str(),65536);
+#else
+    int opened=archive_read_open_filename(a,path.c_str(),65536);
+#endif
+    if(opened!=ARCHIVE_OK) throw Error("压缩格式无效");
     Files files;
     archive_entry* entry;
     size_t bytes=0,count=0;
@@ -294,14 +308,16 @@ Files unpack(const std::string& path,bool fc) {
     for(;;) {
         int status=archive_read_next_header(a,&entry);
         if(status==ARCHIVE_EOF) break;
-        if(status!=ARCHIVE_OK || !archive_entry_pathname(entry)) throw Error("压缩包目录损坏");
-        std::string name=archive_entry_pathname(entry);
+        auto* member=status==ARCHIVE_OK?archive_entry_pathname_utf8(entry):nullptr;
+        if(!member) throw Error("压缩包目录损坏");
+        std::string name=member;
         if(++count>32768 || name.empty() || name.size()>4096 || name.front()=='/' ||
            name.find_first_of(":\\")!=std::string::npos || ("/"+name+"/").find("/../")!=std::string::npos ||
-           archive_entry_hardlink(entry) || archive_entry_symlink(entry)) throw Error("压缩包包含不安全的路径或条目过多");
+           archive_entry_hardlink(entry) || archive_entry_symlink(entry) ||
+           archive_entry_hardlink_w(entry) || archive_entry_symlink_w(entry)) throw Error("压缩包包含不安全的路径或条目过多");
         if(archive_entry_filetype(entry)==AE_IFDIR) continue;
         if(archive_entry_filetype(entry)!=AE_IFREG || archive_entry_is_encrypted(entry)) throw Error("不支持此压缩条目");
-        auto ext=std::filesystem::path(name).extension().string();
+        auto ext=fs::u8path(name).extension().u8string();
         for(char& c:ext) if(c>='A'&&c<='Z') c+=32;
         bool keep=fc?(name=="Document.xml" || name=="GuiDocument.xml" || ext==".brp" || ext==".brep"):
                      (gzip || ext==".stp" || ext==".step" || name=="ISO10303.p21" || ext==".p21");
@@ -416,21 +432,30 @@ Scene importCad(const std::string& path,const std::string& ext,bool fine) try {
     tbb::global_control control(tbb::global_control::max_allowed_parallelism,6);
     OSD_ThreadPool::DefaultPool(6);
     Builder b(fine);
+    auto source=fs::u8path(path);
     b.scene.unit="mm";
     if(ext=="brep" || ext=="brp") {
         b.scene.format="BREP";
         b.scene.unit.clear();
         TopoDS_Shape s;
+#ifdef _WIN32
+        std::ifstream in(source,std::ios::binary);
+        if(!in) throw Error("无法读取 BREP 形状");
+        BRepTools::Read(s,in,BRep_Builder());
+        if(in.fail() || s.IsNull()) throw Error("无法读取 BREP 形状");
+#else
         if(!BRepTools::Read(s,path.c_str(),BRep_Builder()) || s.IsNull()) throw Error("无法读取 BREP 形状");
-        b.single(s,std::filesystem::path(path).stem().string());
+#endif
+        b.single(s,source.stem().u8string());
     } else if(ext=="fcstd") {
         b.scene.format="FCStd";
-        freeCad(b,unpack(path,true));
+        freeCad(b,unpack(source,true));
     } else {
         Handle(TDocStd_Document) doc=new TDocStd_Document("BinXCAF");
         if(ext=="iges" || ext=="igs") {
             b.scene.format="IGES";
             IGESCAFControl_Reader reader;
+            // OCCT's IGES filename API takes UTF-8, including on Windows.
             if(reader.ReadFile(path.c_str())!=IFSelect_RetDone || !reader.Transfer(doc)) throw Error("无法解析 IGES 几何");
         } else {
             bool zip=ext=="stpz" || ext=="stepz";
@@ -439,14 +464,22 @@ Scene importCad(const std::string& path,const std::string& ext,bool fine) try {
             STEPCAFControl_Reader reader;
             IFSelect_ReturnStatus status;
             if(zip) {
-                auto files=unpack(path,false);
+                auto files=unpack(source,false);
                 Buffer data(files.begin()->second);std::istream in(&data);
                 status=reader.ChangeReader().ReadStream("model.step",in);
-            } else status=reader.ReadFile(path.c_str());
+            } else {
+#ifdef _WIN32
+                std::ifstream in(source,std::ios::binary);
+                if(!in) throw Error("无法读取 STEP 文件");
+                status=reader.ChangeReader().ReadStream(path.c_str(),in);
+#else
+                status=reader.ReadFile(path.c_str());
+#endif
+            }
             if(status!=IFSelect_RetDone || !reader.Transfer(doc)) throw Error("无法解析 STEP 几何");
         }
         b.tool=XCAFDoc_DocumentTool::ColorTool(doc->Main());
-        TDF_LabelSequence roots;
+        Labels roots;
         XCAFDoc_DocumentTool::ShapeTool(doc->Main())->GetFreeShapes(roots);
         for(int i=1;i<=roots.Length();++i) b.visit(roots.Value(i),{},{});
     }

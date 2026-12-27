@@ -9,6 +9,34 @@
 
 namespace ql {
 using namespace ui;
+namespace {
+// Cairo's filename API may use a narrow fopen on Windows. Keep filenames in
+// GLib's UTF-8 domain and stream the PNG without buffering a second image.
+std::string writePng(cairo_surface_t* surface,const std::string& path,bool overwrite) {
+    GError* error=nullptr;
+    auto* file=g_file_new_for_path(path.c_str());
+    auto* output=overwrite?g_file_replace(file,nullptr,FALSE,G_FILE_CREATE_REPLACE_DESTINATION,nullptr,&error)
+                          :g_file_create(file,G_FILE_CREATE_NONE,nullptr,&error);
+    g_object_unref(file);
+    auto code=CAIRO_STATUS_SUCCESS;
+    if (output) {
+        auto* stream=G_OUTPUT_STREAM(output);
+        code=cairo_surface_write_to_png_stream(surface,+[](void* dest,const unsigned char* data,unsigned int len){
+            return g_output_stream_write_all(static_cast<GOutputStream*>(dest),data,len,nullptr,nullptr,nullptr)
+                ? CAIRO_STATUS_SUCCESS : CAIRO_STATUS_WRITE_ERROR;
+        },stream);
+        if (code==CAIRO_STATUS_SUCCESS) g_output_stream_close(stream,nullptr,&error);
+        else {
+            // Cancel a pending replacement if encoding or writing failed.
+            auto* cancel=g_cancellable_new();g_cancellable_cancel(cancel);
+            g_output_stream_close(stream,cancel,nullptr);g_object_unref(cancel);
+        }
+        g_object_unref(output);
+    }
+    if (error) {std::string why=error->message;g_error_free(error);return why;}
+    return code==CAIRO_STATUS_SUCCESS?"":cairo_status_to_string(code);
+}
+} // namespace
 
 void App::connectWindow() {
     on(window,"destroy",[this]{quit();});
@@ -48,7 +76,11 @@ void App::connectCanvas() {
         if (gtk_gl_area_get_error(GTK_GL_AREA(gl))) {
             g_idle_add(+[](gpointer p)->gboolean{
                 auto& a=*static_cast<App*>(p);
-                a.message("无法启动三维视口","需要 OpenGL 3.3。请检查显卡驱动，或在终端执行 qinglan3d --software。",true);
+                if (!a.ready) return G_SOURCE_REMOVE;
+                if (auto* error=gtk_gl_area_get_error(GTK_GL_AREA(a.gl))) {
+                    a.failed=true;
+                    a.message("无法启动三维视口",std::string(Renderer::driverHelp())+"\n"+error->message,true);
+                }
                 return G_SOURCE_REMOVE;
             },this);
         }
@@ -58,6 +90,10 @@ void App::connectCanvas() {
     }),this);
     g_signal_connect(gl,"size-allocate",G_CALLBACK(+[](GtkWidget*,GtkAllocation* allocation,App* a){
         a->view.resize(allocation->width,allocation->height);a->redraw();
+    }),this);
+    g_signal_connect(gl,"notify::scale-factor",G_CALLBACK(+[](GtkWidget*,GParamSpec*,App* a){
+        // Moving between monitors can change the framebuffer without resizing the widget.
+        a->redraw();
     }),this);
     g_signal_connect(hud,"draw",G_CALLBACK(+[](GtkWidget*,cairo_t* cr,App* a)->gboolean{
         drawHud(cr,a->view,a->mode,a->units,a->reading);
@@ -72,10 +108,10 @@ void App::connectCanvas() {
     g_signal_connect(hud,"button-press-event",G_CALLBACK(+[](GtkWidget* w,GdkEventButton* e,App* a)->gboolean{
         if (!a->doc || e->button>3) return FALSE;
         gtk_widget_grab_focus(w);
-        a->dragButton=e->button;a->dragging=false;
-        a->rotating=e->button==1 && !(e->state&GDK_SHIFT_MASK);
+        a->dragButton=pointerButton(e);a->dragging=false;
+        a->rotating=a->dragButton==GDK_BUTTON_PRIMARY && !(e->state&GDK_SHIFT_MASK);
         a->last=a->down=glm::vec2(e->x,e->y);
-        if (e->type==GDK_2BUTTON_PRESS && e->button==1) {
+        if (e->type==GDK_2BUTTON_PRESS && a->dragButton==GDK_BUTTON_PRIMARY) {
             a->dragButton=0;
             if (!a->view.measure) a->click(a->down,false,true);
         }
@@ -101,9 +137,9 @@ void App::connectCanvas() {
     }),this);
     g_signal_connect(hud,"button-release-event",G_CALLBACK(+[](GtkWidget*,GdkEventButton* e,App* a)->gboolean{
         if (a->dragButton && !a->dragging && a->doc) {
-            if (e->button==1) a->click(glm::vec2(e->x,e->y),e->state&GDK_SHIFT_MASK,false);
-            if (e->button==2) a->fit();
-            if (e->button==3) {
+            if (a->dragButton==GDK_BUTTON_PRIMARY) a->click(glm::vec2(e->x,e->y),e->state&GDK_SHIFT_MASK,false);
+            if (a->dragButton==GDK_BUTTON_MIDDLE) a->fit();
+            if (a->dragButton==GDK_BUTTON_SECONDARY) {
                 auto h=a->view.pick(glm::vec2(e->x,e->y),false);
                 if (h.part>=0) a->select(h.part);
                 if (a->view.hasSelection()) {
@@ -211,7 +247,9 @@ void App::scroll(float factor,glm::vec2 p) {
 
 void App::key(GdkEventKey* event,bool& used) {
     auto code=gdk_keyval_to_lower(event->keyval);
-    bool ctrl=event->state&GDK_CONTROL_MASK;
+    // GTK maps the primary accelerator to Command on Quartz, Ctrl elsewhere.
+    const auto primary=gtk_widget_get_modifier_mask(window,GDK_MODIFIER_INTENT_PRIMARY_ACCELERATOR);
+    bool ctrl=event->state&(primary|GDK_CONTROL_MASK);
     bool shift=event->state&GDK_SHIFT_MASK;
     if (event->state&GDK_MOD1_MASK) return;
     used=true;
@@ -295,6 +333,9 @@ void App::render() {
                 auto elapsed=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-opt.start).count();
                 std::cerr<<"format="<<doc->scene.format<<" load_ms="<<doc->seconds*1000<<" first_frame_ms="<<elapsed
                          <<" cached="<<int(doc->cached)<<" gpu="<<glGetString(GL_RENDERER)<<'\n';
+#if defined(_WIN32) || defined(__APPLE__)
+                std::cerr<<"gl_version="<<glGetString(GL_VERSION)<<'\n';
+#endif
             }
         }
         if (pendingSave && doc) capture();
@@ -309,24 +350,23 @@ void App::render() {
 
 void App::screenshot() {
     if (!doc || failed) return;
-    shotPath=saveDialog(utf8(std::filesystem::path(doc->path).stem().string()),"png");
+    shotPath=saveDialog(utf8(std::filesystem::u8path(doc->path).stem().u8string()),"png");
     if (!shotPath.empty()) {pendingSave=true;redraw();}
 }
 
 void App::capture() {
     pendingSave=false;
     auto* pixels=renderer.capture();
-    if (!pixels) throw std::runtime_error("无法为截图分配内存。");
+    if (!pixels) {message("截图保存失败","无法为截图分配内存。",true);return;}
     int scale=gtk_widget_get_scale_factor(gl);
     auto* surface=gdk_cairo_surface_create_from_pixbuf(pixels,scale,nullptr);
     g_object_unref(pixels);
     auto* cr=cairo_create(surface);
-    drawHud(cr,view,mode,units,reading);cairo_destroy(cr);
-    auto code=cairo_surface_write_to_png(surface,shotPath.c_str());
+    drawHud(cr,view,mode,units,reading);
+    auto code=cairo_status(cr);cairo_destroy(cr);
+    auto error=code==CAIRO_STATUS_SUCCESS?writePng(surface,shotPath,opt.snapshot.empty()):cairo_status_to_string(code);
     cairo_surface_destroy(surface);
-    if (code!=CAIRO_STATUS_SUCCESS) {
-        message("截图保存失败",cairo_status_to_string(code),true);return;
-    }
+    if (!error.empty()) {message("截图保存失败",error,true);return;}
     if (opt.snapshot.empty()) toast("已保存视口截图");
     else g_idle_add(+[](gpointer p)->gboolean {gtk_widget_destroy(GTK_WIDGET(p));return G_SOURCE_REMOVE;},window);
 }

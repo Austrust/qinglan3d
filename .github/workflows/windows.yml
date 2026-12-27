@@ -1,0 +1,81 @@
+name: Windows x64 portable
+
+on:
+  push:
+    branches: [port-0.3.0]
+    paths-ignore:
+      - 'packaging/macos/**'
+      - '.github/workflows/macos.yml'
+      - 'src/finder.mm'
+      - 'README.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2025
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        id: python
+        with:
+          python-version: '3.12'
+      - uses: msys2/setup-msys2@v2
+        id: msys2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-gtk3
+            mingw-w64-ucrt-x86_64-libepoxy
+            mingw-w64-ucrt-x86_64-librsvg
+            mingw-w64-ucrt-x86_64-glm
+            mingw-w64-ucrt-x86_64-libarchive
+            mingw-w64-ucrt-x86_64-pugixml
+            mingw-w64-ucrt-x86_64-assimp
+            mingw-w64-ucrt-x86_64-opencascade
+            mingw-w64-ucrt-x86_64-tbb
+            mingw-w64-ucrt-x86_64-zlib
+      - name: Build with MinGW UCRT64
+        shell: msys2 {0}
+        env:
+          PYTHON_EXE: ${{ steps.python.outputs.python-path }}
+        run: |
+          set -euo pipefail
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+            -DCMAKE_EXE_LINKER_FLAGS=-s -DPython3_EXECUTABLE="$(cygpath -m "$PYTHON_EXE")"
+          cmake --build build --target qinglan3d --parallel 4
+          cmake -S packaging/cad-runtime -B runtime -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build runtime -j4
+      - name: Check the portable build and create the ZIP
+        shell: pwsh
+        env:
+          MSYS_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+          PYTHON_EXE: ${{ steps.python.outputs.python-path }}
+        run: |
+          & $env:PYTHON_EXE packaging/windows/package.py --prefix "$env:MSYS_ROOT\ucrt64" --build build --out dist --tk-service runtime/libTKService.dll
+      - uses: actions/upload-artifact@v6
+        with:
+          name: qinglan3d-windows-x64
+          path: |
+            dist/qinglan3d-*-windows-x64.zip
+            dist/qinglan3d-*-windows-x64.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+      - name: Build and run tests
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          cmake --build build --parallel 4
+          PATH="$PWD/runtime:$PATH" ctest --test-dir build --output-on-failure

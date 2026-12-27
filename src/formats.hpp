@@ -16,7 +16,7 @@ inline constexpr std::string_view meshFormats[] = {
 };
 
 inline std::string suffix(const std::string& path) {
-    auto s = std::filesystem::path(path).extension().string();
+    auto s = std::filesystem::u8path(path).extension().u8string();
     if (!s.empty()) s.erase(0, 1);
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
     return s;

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <stdexcept>
 #include <type_traits>
@@ -18,7 +19,7 @@ constexpr char errorMark[] = "QL3DERR";
 struct Writer {
     std::ofstream stream;
     size_t count = 0;
-    explicit Writer(const std::string& path) : stream(path, std::ios::binary | std::ios::trunc) {}
+    explicit Writer(const std::string& path) : stream(std::filesystem::u8path(path), std::ios::binary | std::ios::trunc) {}
     void bytes(const void* data, size_t n) {
         if (n > maxBytes - count) throw std::runtime_error("预览数据超过 1.5 GiB。请简化模型或拆分装配后再试。");
         if (n && !stream.write(static_cast<const char*>(data), n))
@@ -41,7 +42,7 @@ struct Writer {
 struct Reader {
     std::ifstream stream;
     size_t remaining;
-    explicit Reader(const std::string& path) : stream(path, std::ios::binary | std::ios::ate) {
+    explicit Reader(const std::string& path) : stream(std::filesystem::u8path(path), std::ios::binary | std::ios::ate) {
         auto n = stream.tellg();
         if (n < 0 || size_t(n) > maxBytes) invalid();
         remaining = size_t(n);

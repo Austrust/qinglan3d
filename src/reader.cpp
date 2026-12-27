@@ -1,20 +1,31 @@
 #include "formats.hpp"
 #include "io.hpp"
+#include "startup.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstring>
 #include <fstream>
 #include <stdexcept>
-#include <sys/prctl.h>
+#include <cstdlib>
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <sys/resource.h>
 #include <signal.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#elif defined(__APPLE__)
+#include <sys/event.h>
+#include <thread>
+#endif
+#endif
 
 namespace {
 std::string identify(const std::string& path) {
     auto ext = ql::suffix(path);
-    std::ifstream file(path, std::ios::binary);
+    std::ifstream file(std::filesystem::u8path(path), std::ios::binary);
     if (!file) throw std::runtime_error("无法读取文件，请检查位置和访问权限。");
     std::array<char,4096> raw{};
     file.read(raw.data(), raw.size());
@@ -36,7 +47,7 @@ std::string identify(const std::string& path) {
     if (n >= 84) {
         uint32_t count = 0;
         std::memcpy(&count, raw.data() + 80, 4);
-        if (count && 84ull + 50ull * count == std::filesystem::file_size(path)) return "stl";
+        if (count && 84ull + 50ull * count == std::filesystem::file_size(std::filesystem::u8path(path))) return "stl";
     }
     std::string text(s);
     std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return std::tolower(c); });
@@ -49,23 +60,68 @@ std::string identify(const std::string& path) {
     throw std::runtime_error("暂不支持此格式。建议用建模软件导出 STEP、STL 或 GLB 后再打开。");
 }
 
-void limitResources() {
+uint64_t memoryBudget(uint64_t ram) {
+    return std::clamp<uint64_t>(ram * 3 / 4, 1ull<<30, 10ull<<30);
+}
+
+void limitResources(unsigned long parent) {
+#ifdef _WIN32
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    // The OS owns both handles until this short-lived process terminates.
+    if (parent) {
+        HANDLE owner = OpenProcess(SYNCHRONIZE, FALSE, parent), wait = nullptr;
+        if (!owner) ExitProcess(2);
+        RegisterWaitForSingleObject(&wait, owner, [](PVOID, BOOLEAN) { ExitProcess(2); },
+                                    nullptr, INFINITE, WT_EXECUTEONLYONCE);
+    }
+    MEMORYSTATUSEX ram{};
+    ram.dwLength = sizeof ram;
+    if (GlobalMemoryStatusEx(&ram)) {
+        HANDLE job = CreateJobObjectW(nullptr, nullptr);
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+        info.ProcessMemoryLimit = memoryBudget(ram.ullTotalPhys);
+        if (job && SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info, sizeof info))
+            AssignProcessToJobObject(job, GetCurrentProcess());
+    }
+#else
+#ifdef __linux__
     prctl(PR_SET_PDEATHSIG, SIGTERM);
+    if (parent && parent != static_cast<unsigned long>(getppid())) _exit(2);
+#elif defined(__APPLE__)
+    if (parent) {
+        int queue = kqueue();
+        struct kevent event;
+        EV_SET(&event, parent, EVFILT_PROC, EV_ADD | EV_ONESHOT, NOTE_EXIT, 0, nullptr);
+        if (queue >= 0 && kevent(queue, &event, 1, nullptr, 0, nullptr) == 0) {
+            std::thread([queue] {
+                struct kevent notice;
+                if (kevent(queue, nullptr, 0, &notice, 1, nullptr) == 1) _exit(2);
+                close(queue);
+            }).detach();
+        } else if (queue >= 0) close(queue);
+        if (parent != static_cast<unsigned long>(getppid())) _exit(2);
+    }
+#endif
     const auto pages = sysconf(_SC_PHYS_PAGES), pageSize = sysconf(_SC_PAGESIZE);
     rlimit lim{};
     if (pages > 0 && pageSize > 0 && !getrlimit(RLIMIT_AS, &lim)) {
-        auto budget = std::clamp<uint64_t>(uint64_t(pages) * pageSize * 3 / 4, 1ull<<30, 10ull<<30);
+        auto budget = memoryBudget(uint64_t(pages) * pageSize);
         lim.rlim_cur = std::min<rlim_t>(lim.rlim_cur, budget);
         setrlimit(RLIMIT_AS, &lim);
     }
     rlimit cores{0,0};
     setrlimit(RLIMIT_CORE, &cores);
+#endif
 }
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 4) return 2;
-    limitResources();
+#ifdef _WIN32
+    ql::CommandLine command(argc, argv);
+#endif
+    if (argc != 4 && argc != 5) return 2;
+    limitResources(argc == 5 ? std::strtoul(argv[4], nullptr, 10) : 0);
     std::string error;
     try {
         auto ext = identify(argv[1]);
@@ -82,7 +138,7 @@ int main(int argc, char** argv) {
     } catch (...) {
         error = "几何解析失败，请检查文件是否完整。";
     }
-    std::ofstream out(argv[2], std::ios::binary | std::ios::trunc);
+    std::ofstream out(std::filesystem::u8path(argv[2]), std::ios::binary | std::ios::trunc);
     out.write("QL3DERR", 8);
     out << error.substr(0,4096);
     return 1;

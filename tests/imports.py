@@ -19,7 +19,7 @@ def test(exe, work):
     env.pop('WAYLAND_DISPLAY', None)
 
     def inspect(path, *options, reject=None):
-        p = subprocess.run([exe, '--parts', *options, path], env=env, text=True,
+        p = subprocess.run([exe, '--parts', *options, path], env=env, encoding='utf-8',
                            capture_output=True, timeout=25)
         if reject is not None:
             assert p.returncode == 1 and reject in p.stderr, (path, p)
@@ -52,7 +52,9 @@ def test(exe, work):
     upper.write_bytes((folder / 'ascii.stl').read_bytes())
     assert not inspect(upper)['cached'] and inspect(upper)['cached']
     entries = list((cache / 'qinglan3d/models').glob('*.qlm'))
-    assert len(entries) == 1 and entries[0].stat().st_mode & 0o077 == 0
+    assert len(entries) == 1 and entries[0].is_file(), entries
+    if os.name != 'nt':  # NTFS permissions are inherited ACLs, not POSIX mode bits.
+        assert entries[0].stat().st_mode & 0o077 == 0
     entries[0].write_bytes(b'truncated')
     assert not inspect(upper)['cached'] and inspect(upper)['cached']
     upper.write_bytes(upper.read_bytes().replace(b'20 ', b'30 '))
@@ -76,9 +78,9 @@ def test(exe, work):
     fine = inspect(raw, '--fine')
     assert not fine['cached'] and fine['triangles'] > fast['triangles']
     assert inspect(raw, '--fine')['cached']
-    zip_path = folder / 'demo.STPZ'
+    zip_path = folder / '中文 装配.STPZ'
     with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as z:
-        z.writestr('CAD/demo.step', step)
+        z.writestr('装配/轴承座.step', step)
     gz_path = folder / 'demo.stepz'
     gz_path.write_bytes(gzip.compress(step))
     for archive in [zip_path, gz_path]:

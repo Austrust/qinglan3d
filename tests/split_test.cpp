@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -103,7 +104,8 @@ static void cadTest(const char* path,bool fine) {
         auto bytes=stl.tellg(); stl.seekg(80);
         uint32_t faces=0; stl.read(reinterpret_cast<char*>(&faces),4);
         check(faces && bytes==std::streamoff(84+50*faces));
-        std::remove(stlPath.c_str());
+        stl.close();
+        check(std::remove(stlPath.c_str())==0);
         P lo(INFINITY),hi(-INFINITY);
         for (auto& v:m.vertices) {
             P q=p.transform*Plane(v.position,1);
@@ -174,12 +176,13 @@ int main(int argc,char** argv) {
     fails([&]{splitPlane(bad,I,Z);},"坐标");
     bad=cube; std::swap(bad.triangles[0],bad.triangles[1]);
     fails([&]{splitPlane(bad,I,Z);},"朝向");
-    auto path="split-test-"+std::to_string(getpid())+".stl";
+    auto path="导出 测试-"+std::to_string(getpid())+".stl";
+    writeStl(path,cube,I);
     writeStl(path,cube,mirror);
     fails([&]{writeStl(path+"/invalid.stl",cube,I);},"无法创建");
     bad=cube; bad.triangles={0,0,1};
     fails([&]{writeStl(path,bad,I);},"零面积");
-    std::ifstream stl(path,std::ios::binary|std::ios::ate);
+    std::ifstream stl(std::filesystem::u8path(path),std::ios::binary|std::ios::ate);
     check(stl.tellg()==684); stl.seekg(80);
     uint32_t count=0; stl.read(reinterpret_cast<char*>(&count),4); check(count==12);
     double v=0;
@@ -189,7 +192,8 @@ int main(int argc,char** argv) {
         near(glm::dot(n,glm::normalize(glm::cross(b-a,c-a))),1);
         v+=glm::dot(a,glm::cross(b,c));
     }
-    near(v/6,16); std::remove(path.c_str());
+    near(v/6,16); stl.close();
+    check(std::filesystem::remove(std::filesystem::u8path(path)));
     std::cout<<"split tests passed\n";
 #ifdef SPLIT_TEST_CAD
     if (argc>1) for (bool fine:{false,true}) cadTest(argv[1],fine);

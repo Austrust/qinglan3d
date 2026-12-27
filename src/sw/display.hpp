@@ -16,7 +16,7 @@ using Streams = std::map<std::string, Bytes>;
 using View = std::string_view;
 inline View view(const Bytes& b) { return {reinterpret_cast<const char*>(b.data()), b.size()}; }
 
-// The targeted Linux platforms are little endian. Records may be unaligned.
+// All supported platforms are little endian. Records may be unaligned.
 struct BadRecord {};
 template<typename T> T at(View v, size_t i) {
     if (i > v.size() || sizeof(T) > v.size()-i) throw BadRecord{};

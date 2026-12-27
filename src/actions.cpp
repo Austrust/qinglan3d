@@ -37,12 +37,58 @@ void start(GCancellable* cancel,std::function<T()> work,std::function<void(T&&,s
     });
     g_object_unref(task);
 }
-std::string basename(const std::string& path) { return utf8(fs::path(path).filename().string()); }
+std::string basename(const std::string& path) { return utf8(fs::u8path(path).filename().u8string()); }
 std::string safeName(std::string name) {
     for (auto& c:name) if (c=='/' || c=='\\' || (unsigned char)c<32) c='_';
+#ifdef _WIN32
+    for (auto& c:name) if (std::string_view("<>:\"|?*").find(c)!=std::string_view::npos) c='_';
+    while (!name.empty() && (name.back()==' ' || name.back()=='.')) name.pop_back();
+    // DOS device names remain reserved even with an extension.
+    auto stem=name.substr(0,name.find('.'));
+    std::transform(stem.begin(),stem.end(),stem.begin(),[](char c){return g_ascii_toupper(c);});
+    if (stem=="CON" || stem=="PRN" || stem=="AUX" || stem=="NUL" ||
+        (stem.size()==4 && (stem.compare(0,3,"COM")==0 || stem.compare(0,3,"LPT")==0) && g_ascii_isdigit(stem.back())))
+        name.insert(0,"_");
+#endif
     if (name.empty() || name.size()>160) name="part";
     return name;
 }
+
+// Native panels accept extension patterns. Keep the custom case-insensitive
+// filter on Linux, including files with mixed-case extensions.
+struct FileDialog {
+#if defined(_WIN32) || defined(__APPLE__)
+    static constexpr bool native=true;
+#else
+    static constexpr bool native=false;
+#endif
+    GtkFileChooser* chooser;
+    FileDialog(GtkWidget* parent,const char* title,GtkFileChooserAction action) {
+        auto accept=action==GTK_FILE_CHOOSER_ACTION_OPEN?"打开":"保存";
+        if constexpr (native) {
+            chooser=GTK_FILE_CHOOSER(gtk_file_chooser_native_new(title,GTK_WINDOW(parent),action,accept,"取消"));
+            if (action==GTK_FILE_CHOOSER_ACTION_SAVE) gtk_file_chooser_set_do_overwrite_confirmation(chooser,TRUE);
+        } else {
+            chooser=GTK_FILE_CHOOSER(gtk_file_chooser_dialog_new(title,GTK_WINDOW(parent),action,
+                "取消",GTK_RESPONSE_CANCEL,accept,GTK_RESPONSE_ACCEPT,nullptr));
+            gtk_dialog_set_default_response(GTK_DIALOG(chooser),GTK_RESPONSE_ACCEPT);
+        }
+        gtk_file_chooser_set_local_only(chooser,TRUE);
+    }
+    FileDialog(const FileDialog&)=delete;
+    FileDialog& operator=(const FileDialog&)=delete;
+    ~FileDialog() {
+        if constexpr (native) g_object_unref(chooser);
+        else gtk_widget_destroy(GTK_WIDGET(chooser));
+    }
+    std::string choose() const {
+        int response=native?gtk_native_dialog_run(GTK_NATIVE_DIALOG(chooser)):gtk_dialog_run(GTK_DIALOG(chooser));
+        if (response!=GTK_RESPONSE_ACCEPT) return {};
+        auto* path=gtk_file_chooser_get_filename(chooser);
+        std::string result=path?path:"";g_free(path);
+        return result;
+    }
+};
 } // namespace
 
 void App::message(const std::string& title,const std::string& reason,bool error) {
@@ -69,54 +115,65 @@ void App::toast(const std::string& s) {
 }
 
 void App::openDialog() {
-    auto dialog=gtk_file_chooser_dialog_new("打开三维模型",GTK_WINDOW(window),GTK_FILE_CHOOSER_ACTION_OPEN,
-        "取消",GTK_RESPONSE_CANCEL,"打开",GTK_RESPONSE_ACCEPT,nullptr);
-    auto* chooser=GTK_FILE_CHOOSER(dialog);
-    gtk_file_chooser_set_local_only(chooser,TRUE);
-    if (doc) gtk_file_chooser_set_current_folder(chooser,fs::path(doc->path).parent_path().c_str());
+    FileDialog dialog(window,"打开三维模型",GTK_FILE_CHOOSER_ACTION_OPEN);
+    auto* chooser=dialog.chooser;
+    if (doc) gtk_file_chooser_set_current_folder(chooser,fs::u8path(doc->path).parent_path().u8string().c_str());
     auto* formats=gtk_file_filter_new();gtk_file_filter_set_name(formats,"三维模型  ·  CAD、SOLIDWORKS、网格");
-    gtk_file_filter_add_custom(formats,GTK_FILE_FILTER_FILENAME,+[](const GtkFileFilterInfo* info,gpointer)->gboolean{
-        if (!info->filename) return FALSE;
-        auto ext=suffix(info->filename);
-        return includes(cadFormats,ext)||includes(meshFormats,ext)||includes(swFormats,ext)||ext=="ep";
-    },nullptr,nullptr);
+    if constexpr (FileDialog::native) {
+        auto addFormats=[formats](const auto& extensions){
+            for (auto ext:extensions) gtk_file_filter_add_pattern(formats,("*."+std::string(ext)).c_str());
+        };
+        addFormats(cadFormats);addFormats(meshFormats);addFormats(swFormats);
+        gtk_file_filter_add_pattern(formats,"*.ep");
+    } else {
+        gtk_file_filter_add_custom(formats,GTK_FILE_FILTER_FILENAME,+[](const GtkFileFilterInfo* info,gpointer)->gboolean{
+            if (!info->filename) return FALSE;
+            auto ext=suffix(info->filename);
+            return includes(cadFormats,ext)||includes(meshFormats,ext)||includes(swFormats,ext)||ext=="ep";
+        },nullptr,nullptr);
+    }
     gtk_file_chooser_add_filter(chooser,formats);
     auto any=gtk_file_filter_new();gtk_file_filter_set_name(any,"所有文件");gtk_file_filter_add_pattern(any,"*");
     gtk_file_chooser_add_filter(chooser,any);
-    gtk_dialog_set_default_response(GTK_DIALOG(dialog),GTK_RESPONSE_ACCEPT);
-    char* path=nullptr;
-    if (gtk_dialog_run(GTK_DIALOG(dialog))==GTK_RESPONSE_ACCEPT) path=gtk_file_chooser_get_filename(chooser);
-    gtk_widget_destroy(dialog);
-    if (path) {load(path);g_free(path);}
+    auto path=dialog.choose();
+    if (ready && !path.empty()) load(std::move(path));
 }
 
 std::string App::saveDialog(const std::string& name,const std::string& ext) {
-    auto* dialog=gtk_file_chooser_dialog_new(ext=="png"?"保存视口截图":"导出选中零件",GTK_WINDOW(window),
-        GTK_FILE_CHOOSER_ACTION_SAVE,"取消",GTK_RESPONSE_CANCEL,"保存",GTK_RESPONSE_ACCEPT,nullptr);
-    auto* chooser=GTK_FILE_CHOOSER(dialog);
+    auto source=doc;
+    const auto original=fs::u8path(source->path);
+    FileDialog dialog(window,ext=="png"?"保存视口截图":"导出选中零件",GTK_FILE_CHOOSER_ACTION_SAVE);
+    auto* chooser=dialog.chooser;
     gtk_file_chooser_set_current_name(chooser,(safeName(name)+"."+ext).c_str());
-    gtk_file_chooser_set_local_only(chooser,TRUE);
-    gtk_dialog_set_default_response(GTK_DIALOG(dialog),GTK_RESPONSE_ACCEPT);
-    std::string result;
-    while (gtk_dialog_run(GTK_DIALOG(dialog))==GTK_RESPONSE_ACCEPT) {
-        auto* path=gtk_file_chooser_get_filename(chooser);
-        if (!path) break;
-        std::string output(path);g_free(path);
-        if (suffix(output)!=ext) output+="."+ext;
+    if constexpr (FileDialog::native) {
+        auto* format=gtk_file_filter_new();
+        gtk_file_filter_set_name(format,ext=="png"?"PNG 图片":"STL 网格");
+        gtk_file_filter_add_pattern(format,("*."+ext).c_str());
+        gtk_file_chooser_add_filter(chooser,format);
+    }
+    while (ready && doc==source) {
+        auto output=dialog.choose();
+        // A native open-document event can be delivered during a modal dialog.
+        if (output.empty() || !ready || doc!=source) break;
+        const bool append=suffix(output)!=ext;
+        if (append) output+="."+ext;
+        const auto target=fs::u8path(output);
         std::error_code ec;
-        if (fs::equivalent(output,doc->path,ec)) {
+        if (target==original || fs::equivalent(target,original,ec)) {
             message("请保留原始模型","另选一个名称或保存位置。",true);continue;
         }
-        if (fs::exists(output,ec)) {
-            auto* q=gtk_message_dialog_new(GTK_WINDOW(dialog),GTK_DIALOG_MODAL,GTK_MESSAGE_QUESTION,
+        // The native overwrite prompt covers only the path accepted by the panel.
+        if ((!FileDialog::native || append) && fs::exists(target,ec)) {
+            auto* parent=FileDialog::native?GTK_WINDOW(window):GTK_WINDOW(chooser);
+            auto* q=gtk_message_dialog_new(parent,GTK_DIALOG_MODAL,GTK_MESSAGE_QUESTION,
                 GTK_BUTTONS_NONE,"要替换已有的“%s”吗？",basename(output).c_str());
             gtk_dialog_add_buttons(GTK_DIALOG(q),"取消",GTK_RESPONSE_CANCEL,"替换",GTK_RESPONSE_ACCEPT,nullptr);
             auto reply=gtk_dialog_run(GTK_DIALOG(q));gtk_widget_destroy(q);
-            if (reply!=GTK_RESPONSE_ACCEPT) continue;
+            if (reply!=GTK_RESPONSE_ACCEPT || !ready || doc!=source) continue;
         }
-        result=output;break;
+        return output;
     }
-    gtk_widget_destroy(dialog);return result;
+    return {};
 }
 
 void App::progress(const std::string& s) {
@@ -164,7 +221,7 @@ void App::accept(std::shared_ptr<Document> incoming) {
     gtk_window_set_title(GTK_WINDOW(window),(basename(doc->path)+"  ·  轻览 3D").c_str());
     text(noticeText,doc->scene.note);tip(noticeText,doc->scene.note);
     text(footerHint,"左键旋转    中键平移    滚轮缩放    双击聚焦");
-    if (!opt.snapshot.empty()) {pendingSave=true;shotPath=opt.snapshot;}
+    pendingSave=!opt.snapshot.empty();shotPath=opt.snapshot;
     if (doc->path!=asset("QL-32.step") && opt.snapshot.empty()) {
         recent.erase(std::remove(recent.begin(),recent.end(),doc->path),recent.end());
         recent.insert(recent.begin(),doc->path);
@@ -213,7 +270,7 @@ void App::applyPieces(int index,std::vector<Mesh>&& meshes) {
     }
     view.hidden[index]=false;
     afterSplit(index);
-    toast("已分成 "+std::to_string(meshes.size())+" 件，可以单独隐藏或导出。Ctrl+Z 撤销");
+    toast("已分成 "+std::to_string(meshes.size())+" 件，可以单独隐藏或导出。"+shortcut("Z")+" 撤销");
 }
 
 void App::undo() {
@@ -254,8 +311,8 @@ void App::exportSelected() {
 
 void App::prefs(bool save) {
     if (!opt.snapshot.empty()) return;
-    auto dir=fs::path(g_get_user_config_dir())/"qinglan3d";
-    auto path=dir/"settings.ini";
+    auto dir=fs::u8path(g_get_user_config_dir())/"qinglan3d";
+    auto path=(dir/"settings.ini").u8string();
     auto* config=g_key_file_new();
     if (save) {
         g_key_file_set_boolean(config,"View","dark",view.dark);
@@ -264,7 +321,7 @@ void App::prefs(bool save) {
         int i=0;
         for (auto& s:recent) if (g_utf8_validate(s.data(),s.size(),nullptr))
             g_key_file_set_string(config,"Recent",std::to_string(i++).c_str(),s.c_str());
-        if (!g_mkdir_with_parents(dir.c_str(),0700)) {
+        if (!g_mkdir_with_parents(dir.u8string().c_str(),0700)) {
             gsize size=0;auto* data=g_key_file_to_data(config,&size,nullptr);
             g_file_set_contents_full(path.c_str(),data,size,G_FILE_SET_CONTENTS_CONSISTENT,0600,nullptr);
             g_free(data);
@@ -285,8 +342,8 @@ void App::prefs(bool save) {
 void App::recentMenu() {
     Items items;
     for (const auto& s:recent) {
-        auto f=fs::path(s);
-        items.push_back({basename(s)+"      "+utf8(f.parent_path().filename().string()),[this,s]{load(s);}});
+        auto f=fs::u8path(s);
+        items.push_back({basename(s)+"      "+utf8(f.parent_path().filename().u8string()),[this,s]{load(s);}});
     }
     if (items.empty()) items.push_back({"还没有打开过模型",{}});
     else {
@@ -299,30 +356,30 @@ void App::recentMenu() {
 void App::mainMenu() {
     Items items{{"打开示例装配",[this]{sample();}}};
     if (doc) {
-        items.push_back({"重新读取    Ctrl+R",[this]{load(doc->path,true);}});
+        items.push_back({"重新读取    "+shortcut("R"),[this]{load(doc->path,true);}});
         if (includes(cadFormats,suffix(doc->path))) items.push_back({opt.fine?"切换到快速精度":"切换到精细曲面",[this]{opt.fine=!opt.fine;load(doc->path);}});
-        items.push_back({"导出选中件为 STL…",[this]{exportSelected();}});
+        items.push_back({"导出选中件为 STL…    "+shortcut("S"),[this]{exportSelected();}});
         items.push_back({"复位视图    Home",[this]{setTool(Tool::None);showAll();select(-1);direction(0);}});
     }
     items.push_back({"",{}});
     items.push_back({"清除预览缓存",[this]{clearCache();toast("已清理本地预览缓存");}});
     items.push_back({"操作和快捷键    F1",[this]{help();}});
-    items.push_back({"退出    Ctrl+Q",[this]{gtk_widget_destroy(window);}});
+    items.push_back({"退出    "+shortcut("Q"),[this]{gtk_widget_destroy(window);}});
     popup(menu,items);
 }
 
 void App::help() {
     message("轻览 3D  ·  " QL_VERSION,
-        "打开    Ctrl+O 或拖入文件，Ctrl+R 重新读取\n"
+        "打开    "+shortcut("O")+" 或拖入文件，"+shortcut("R")+" 重新读取\n"
         "视图    左键旋转，中键、右键或 Shift+左键平移，滚轮缩放\n"
         "选取    单击选中，双击聚焦，F 适合窗口，Home 复位\n"
         "方向    0 等轴测，1 正视，2 右视，3 俯视，4 后视，5 左视，6 仰视\n"
         "零件    H 隐藏，I 隔离，A 全部显示，Tab 切换结构树\n"
-        "检查    M 测量，C 剖切，X 爆炸，P 分割，Ctrl+Z 撤销分割\n"
+        "检查    M 测量，C 剖切，X 爆炸，P 分割，"+shortcut("Z")+" 撤销分割\n"
         "测量    M 两点 XYZ，E 边长与边间距，S 面积与面间距\n"
         "圆孔    R 直径和半径，B 圆心距，Backspace 撤销最后一次选择\n"
         "旋转    左键拖动绕按下处的表面点旋转，空白处绕模型原点旋转\n"
-        "显示    W 切换样式，D 深色视口，G 网格，Ctrl+Shift+S 截图\n"
+        "显示    W 切换样式，D 深色视口，G 网格，"+shortcut("Shift+S")+" 截图\n"
         "退出    Esc 清空选点、关闭工具或取消打开\n\n"
         "边长和面积优先使用 CAD 源几何，最短间距按完整预览网格计算。\n"
         "未标注单位的模型可在尺寸栏指定单位。\n"

@@ -51,7 +51,7 @@ class App {
     Widget explodeSlider{}, explodeLabel{}, splitByPlane{}, splitBodies{}, exportPart{}, undoButton{};
     GtkTreeStore* store = nullptr;
     GtkTreeViewColumn* eyeColumn = nullptr;
-    GdkPixbuf *eyeOn = nullptr, *eyeOff = nullptr, *folder = nullptr, *cube = nullptr;
+    cairo_surface_t *eyeOn = nullptr, *eyeOff = nullptr, *folder = nullptr, *cube = nullptr;
     std::vector<GtkTreeIter> rows;
     std::vector<bool> listed;
 
@@ -112,6 +112,11 @@ class App {
     void quit();
 public:
     explicit App(Options options):opt(std::move(options)){}
+    // OS document-open events arrive on the GTK thread, sometimes before run().
+    void openFile(std::string path);
     int run();
 };
+#ifdef __APPLE__
+void listenForDocuments(App* app);
+#endif
 } // namespace ql

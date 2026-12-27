@@ -41,7 +41,13 @@ void stroke(cairo_t* cr,vec2 a,vec2 b,unsigned color,float width=1.5f,double alp
 }
 void text(cairo_t* cr, vec2 p, const std::string& label, unsigned color, double px, int viewport=0) {
     auto layout=pango_cairo_create_layout(cr);
+#if defined(_WIN32)
+    auto font=pango_font_description_from_string("Segoe UI, Microsoft YaHei UI, Microsoft YaHei, Sans Bold");
+#elif defined(__APPLE__)
+    auto font=pango_font_description_from_string("Helvetica Neue, PingFang SC, Sans Bold");
+#else
     auto font=pango_font_description_from_string("Ubuntu, Noto Sans CJK SC, Droid Sans Fallback, Sans Bold");
+#endif
     pango_font_description_set_absolute_size(font,px*PANGO_SCALE);
     pango_layout_set_font_description(layout,font);
     pango_layout_set_text(layout,label.c_str(),-1);

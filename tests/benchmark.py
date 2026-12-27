@@ -21,7 +21,7 @@ def benchmark(exe, models, runs):
                 for action, options in [('refresh', ['--refresh']), ('reopen', [])]:
                     image = root / f'{model.name}-{n}-{action}.png'
                     result = subprocess.run([exe, '--trace', *options, '--snapshot', image, model],
-                                            capture_output=True, text=True, timeout=120, env=env)
+                                            capture_output=True, encoding='utf-8', errors='replace', timeout=120, env=env)
                     match = re.search(r'load_ms=(\S+) first_frame_ms=(\S+) cached=(\d) gpu=(.*)', result.stderr)
                     if result.returncode or not match or not image.is_file() or image.stat().st_size < 100:
                         raise RuntimeError(f'{model.name}: {result.stderr}')

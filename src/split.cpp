@@ -1,15 +1,38 @@
 #include "split.hpp"
-#include <GL/glu.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <memory>
 #include <numeric>
 #include <stdexcept>
 #include <unordered_map>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <cerrno>
+#include <fcntl.h>
+#include <io.h>
+#include <random>
+#include <share.h>
+#include <sys/stat.h>
+#define QL_GLU_CALLBACK CALLBACK
+#else
 #include <unistd.h>
+#define QL_GLU_CALLBACK
+#endif
+#ifdef __APPLE__
+#ifndef GL_SILENCE_DEPRECATION
+#define GL_SILENCE_DEPRECATION
+#endif
+#include <OpenGL/glu.h>
+#else
+#include <GL/glu.h>
+#endif
 
 namespace ql {
 namespace {
@@ -158,22 +181,23 @@ struct Piece {
 struct Tess {
     std::vector<Id> indices;
     GLenum error=0;
-    static void flag(GLboolean) {}
-    static void vertex(void* ptr,void* data) {
+    static void QL_GLU_CALLBACK flag(GLboolean) {}
+    static void QL_GLU_CALLBACK vertex(void* ptr,void* data) {
         auto& t=*static_cast<Tess*>(data);
         if (t.indices.size()<t.indices.capacity()) t.indices.push_back(*static_cast<Id*>(ptr));
         else t.error=GLU_OUT_OF_MEMORY;
     }
-    static void fail(GLenum err,void* data) { static_cast<Tess*>(data)->error=err; }
+    static void QL_GLU_CALLBACK fail(GLenum err,void* data) { static_cast<Tess*>(data)->error=err; }
 };
+using TessCallback=void (QL_GLU_CALLBACK*)();
 using Next=std::unordered_map<Id,Id>;
 void cap(Piece (&out)[2],const Mesh& src,Next next,D n) {
     std::unique_ptr<GLUtesselator,decltype(&gluDeleteTess)> owner(gluNewTess(),gluDeleteTess);
     auto t=owner.get();
     if (!t) throw Error("无法为剖面分配内存");
-    gluTessCallback(t,GLU_TESS_EDGE_FLAG,reinterpret_cast<_GLUfuncptr>(Tess::flag));
-    gluTessCallback(t,GLU_TESS_VERTEX_DATA,reinterpret_cast<_GLUfuncptr>(Tess::vertex));
-    gluTessCallback(t,GLU_TESS_ERROR_DATA,reinterpret_cast<_GLUfuncptr>(Tess::fail));
+    gluTessCallback(t,GLU_TESS_EDGE_FLAG,reinterpret_cast<TessCallback>(Tess::flag));
+    gluTessCallback(t,GLU_TESS_VERTEX_DATA,reinterpret_cast<TessCallback>(Tess::vertex));
+    gluTessCallback(t,GLU_TESS_ERROR_DATA,reinterpret_cast<TessCallback>(Tess::fail));
     gluTessProperty(t,GLU_TESS_WINDING_RULE,GLU_TESS_WINDING_ODD);
     gluTessNormal(t,n.x,n.y,n.z);
     Tess tess;
@@ -378,12 +402,30 @@ std::vector<Mesh> splitShells(const Mesh& mesh,glm::mat4 transform) {
 void writeStl(const std::string& path,const Mesh& mesh,glm::mat4 transform) {
     Mesh m=world(mesh,transform);
     if (path.empty() || path.find('\0')!=std::string::npos) throw Error("STL 文件路径无效");
-    std::string tmp=path+".XXXXXX";
+    const auto target=std::filesystem::u8path(path);
+    auto tmp=target.native();
+#ifdef _WIN32
+    // Reserve the temporary name exclusively in the destination directory.
+    if (target.relative_path().native().find(L':')!=std::wstring::npos) throw Error("STL 文件路径无效");
+    std::random_device random;
+    int fd=-1;
+    for (int i=0;i<32;++i) {
+        tmp=target.native()+L"."+std::to_wstring(random());
+        fd=_wsopen(tmp.c_str(),_O_CREAT|_O_EXCL|_O_WRONLY|_O_BINARY|_O_NOINHERIT,_SH_DENYRW,_S_IREAD|_S_IWRITE);
+        if (fd>=0 || errno!=EEXIST) break;
+    }
+    if (fd<0) throw Error("无法创建 STL 文件，请检查保存目录和写入权限");
+    FILE* file=_fdopen(fd,"wb");
+    if (!file) _close(fd);
+#else
+    tmp+=".XXXXXX";
     int fd=mkstemp(tmp.data());
     if (fd<0) throw Error("无法创建 STL 文件，请检查保存目录和写入权限");
     FILE* file=fdopen(fd,"wb");
-    if (!file) {close(fd); unlink(tmp.c_str()); throw Error("无法打开 STL 输出文件");}
+    if (!file) close(fd);
+#endif
     try {
+        if (!file) throw Error("无法打开 STL 输出文件");
         auto put=[](unsigned char* dest,uint32_t n) {
             for (int j=0;j<4;++j) dest[j]=static_cast<unsigned char>(n>>(8*j));
         };
@@ -415,10 +457,19 @@ void writeStl(const std::string& path,const Mesh& mesh,glm::mat4 transform) {
         write(header+80,4);
         int status=fclose(file);
         file=nullptr;
-        if (status || rename(tmp.c_str(),path.c_str())) throw Error("STL 保存失败，请检查磁盘空间和文件权限");
+#ifdef _WIN32
+        if (status || !MoveFileExW(tmp.c_str(),target.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))
+#else
+        if (status || rename(tmp.c_str(),target.c_str()))
+#endif
+            throw Error("STL 保存失败，请检查磁盘空间和文件权限");
     } catch (...) {
         if (file) fclose(file);
+#ifdef _WIN32
+        DeleteFileW(tmp.c_str());
+#else
         unlink(tmp.c_str());
+#endif
         throw;
     }
 }

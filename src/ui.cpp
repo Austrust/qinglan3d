@@ -12,6 +12,13 @@ void on(GtkWidget* w,const char* signal,Callback fn) {
         action();
     }),new Callback(std::move(fn)),+[](gpointer p,GClosure*){delete static_cast<Callback*>(p);},GConnectFlags(0));
 }
+void onScale(GtkWidget* w,std::function<void(int)> fn) {
+    using Draw = std::function<void(int)>;
+    fn(gtk_widget_get_scale_factor(w));
+    g_signal_connect_data(w,"notify::scale-factor",G_CALLBACK(+[](GtkWidget* widget,GParamSpec*,gpointer p){
+        (*static_cast<Draw*>(p))(gtk_widget_get_scale_factor(widget));
+    }),new Draw(std::move(fn)),+[](gpointer p,GClosure*){delete static_cast<Draw*>(p);},GConnectFlags(0));
+}
 GtkWidget* box(bool vertical,int spacing,const char* css) {
     auto* w=gtk_box_new(vertical?GTK_ORIENTATION_VERTICAL:GTK_ORIENTATION_HORIZONTAL,spacing);
     style(w,css);return w;
@@ -40,20 +47,20 @@ GtkWidget* divider(GtkWidget* parent) {
 
 // Render the application's own artwork directly. On newer GTK stacks a
 // generic image stream can otherwise start an external decoder for each icon.
-static GdkPixbuf* rasterize(RsvgHandle* handle,int size) {
+static cairo_surface_t* rasterize(RsvgHandle* handle,int size,int scale) {
     if (!handle) return nullptr;
-    auto* surface=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,size,size);
+    auto* surface=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,size*scale,size*scale);
+    cairo_surface_set_device_scale(surface,scale,scale);
     auto* cr=cairo_create(surface);
     const RsvgRectangle viewport{0,0,double(size),double(size)};
     bool ok=rsvg_handle_render_document(handle,cr,&viewport,nullptr);
     cairo_destroy(cr);
     g_object_unref(handle);
-    auto* image=ok?gdk_pixbuf_get_from_surface(surface,0,0,size,size):nullptr;
-    cairo_surface_destroy(surface);
-    return image;
+    if (!ok) {cairo_surface_destroy(surface);return nullptr;}
+    return surface;
 }
 
-GdkPixbuf* icon(const std::string& key,int size,const std::string& color) {
+cairo_surface_t* icon(const std::string& key,int size,const std::string& color,int scale) {
     static const std::map<std::string,std::string> shapes{
         {"open","M3 18V5a1 1 0 0 1 1-1h6l2 3h7a1 1 0 0 1 1 1v2 M2.8 19l2.5-8H22l-2.5 8a1 1 0 0 1-1 1H4Z"},
         {"time","M3 11a9 9 0 1 1 2 7 M2 5v6h6 M12 7v5l4 2"},
@@ -88,14 +95,25 @@ GdkPixbuf* icon(const std::string& key,int size,const std::string& color) {
         "' height='"+std::to_string(size)+"'><path d='"+found->second+"' fill='none' stroke='"+color+
         "' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/></svg>";
     auto* data=reinterpret_cast<const guint8*>(xml.data());
-    return rasterize(rsvg_handle_new_from_data(data,xml.size(),nullptr),size);
+    return rasterize(rsvg_handle_new_from_data(data,xml.size(),nullptr),size,scale);
 }
 GdkPixbuf* logo(const std::string& file,int size) {
-    return rasterize(rsvg_handle_new_from_file(file.c_str(),nullptr),size);
+    auto* surface=rasterize(rsvg_handle_new_from_file(file.c_str(),nullptr),size,1);
+    if (!surface) return nullptr;
+    auto* image=gdk_pixbuf_get_from_surface(surface,0,0,size,size);
+    cairo_surface_destroy(surface);return image;
+}
+static GtkWidget* scaledImage(std::function<cairo_surface_t*(int)> draw) {
+    auto* image=gtk_image_new();
+    onScale(image,[image,draw=std::move(draw)](int scale){
+        auto* surface=draw(scale);
+        gtk_image_set_from_surface(GTK_IMAGE(image),surface);
+        if (surface) cairo_surface_destroy(surface);
+    });
+    return image;
 }
 GtkWidget* picture(const std::string& file,int size) {
-    auto* p=logo(file,size);
-    auto w=gtk_image_new_from_pixbuf(p);if (p) g_object_unref(p);return w;
+    return scaledImage([file,size](int scale){return rasterize(rsvg_handle_new_from_file(file.c_str(),nullptr),size,scale);});
 }
 GtkWidget* button(const std::string& shape,const std::string& name,const std::string& tooltip,
                   Callback action,bool toggle,const char* css) {
@@ -105,8 +123,9 @@ GtkWidget* button(const std::string& shape,const std::string& name,const std::st
     gtk_widget_set_halign(inner,GTK_ALIGN_CENTER);
     gtk_container_add(GTK_CONTAINER(w),inner);
     if (!shape.empty()) {
-        auto* p=icon(shape,css && std::string(css)=="sm"?16:18,css && std::string(css)=="solid"?"#ffffff":"#355269");
-        add(inner,gtk_image_new_from_pixbuf(p));if (p) g_object_unref(p);
+        int size=css && std::string(css)=="sm"?16:18;
+        const char* color=css && std::string(css)=="solid"?"#ffffff":"#355269";
+        add(inner,scaledImage([shape,size,color](int scale){return icon(shape,size,color,scale);}));
     }
     if (!name.empty()) {
         auto* title=add(inner,label(name));
