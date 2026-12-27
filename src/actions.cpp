@@ -61,6 +61,7 @@ void App::message(const std::string& title,const std::string& reason,bool error)
 
 void App::toast(const std::string& s) {
     if (toastTimer) g_source_remove(toastTimer);
+    if (s.empty()) {toastTimer=0;show(toastBox,false);return;}
     text(toastText,s);show(toastBox,true);
     toastTimer=g_timeout_add(2900,+[](gpointer data)->gboolean{
         auto& a=*static_cast<App*>(data);a.toastTimer=0;show(a.toastBox,false);return G_SOURCE_REMOVE;
@@ -152,6 +153,7 @@ void App::load(std::string path,bool refresh) {
 void App::accept(std::shared_ptr<Document> incoming) {
     doc=std::move(incoming);history.clear();
     renderer.dirty=true;fitNext=firstFrame=true;
+    dragButton=0;dragging=rotating=false;
     view.reset(doc.get());
     axis=orient=0;sectionOn=explodeOn=false;tool=Tool::None;
     updating=true;
@@ -317,10 +319,13 @@ void App::help() {
         "方向    0 等轴测，1 正视，2 右视，3 俯视，4 后视，5 左视，6 仰视\n"
         "零件    H 隐藏，I 隔离，A 全部显示，Tab 切换结构树\n"
         "检查    M 测量，C 剖切，X 爆炸，P 分割，Ctrl+Z 撤销分割\n"
-        "圆孔    R 圆边直径，B 圆心距，Backspace 撤销最后一个点\n"
+        "测量    M 两点 XYZ，E 边长与边间距，S 面积与面间距\n"
+        "圆孔    R 直径和半径，B 圆心距，Backspace 撤销最后一次选择\n"
+        "旋转    左键拖动绕按下处的表面点旋转，空白处绕模型原点旋转\n"
         "显示    W 切换样式，D 深色视口，G 网格，Ctrl+Shift+S 截图\n"
         "退出    Esc 清空选点、关闭工具或取消打开\n\n"
-        "测量使用预览网格。未标注单位的模型可在尺寸栏指定单位。\n"
+        "边长和面积优先使用 CAD 源几何，最短间距按完整预览网格计算。\n"
+        "未标注单位的模型可在尺寸栏指定单位。\n"
         "SOLIDWORKS 使用保存的三维显示数据。缺少时请重新保存或导出 STEP。\n"
         "分割只改变当前视图，重新打开会复原。需要保留时请逐件导出 STL。");
 }
@@ -328,6 +333,7 @@ void App::quit() {
     ready=false;
     if (loading) {g_cancellable_cancel(loading);g_clear_object(&loading);}
     if (toastTimer) g_source_remove(toastTimer);
+    if (hoverTimer) {g_source_remove(hoverTimer);hoverTimer=0;}
     prefs(true);
     if (gtk_main_level()) gtk_main_quit();
 }

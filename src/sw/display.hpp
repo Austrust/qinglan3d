@@ -152,6 +152,7 @@ inline void addFace(Mesh& m,View v,const Table& t) {
         uint32_t a=ids[i-base], b=ids[j-base];
         ++edges[(uint64_t(std::min(a,b))<<32)|std::max(a,b)];
     };
+    const auto start=m.triangles.size();
     uint32_t first=base;
     for(size_t j=0;j<t.count[0];j++) {
         uint32_t n=word(v,t.data[0]+4*j);
@@ -168,6 +169,8 @@ inline void addFace(Mesh& m,View v,const Table& t) {
         }
         first+=n;
     }
+    // All strips in the display table belong to one tessellated face.
+    if(m.triangles.size()>start) m.faces.push_back({uint32_t(start),uint32_t(m.triangles.size()-start),0});
     for(size_t i=base;i<m.vertices.size();i++) {
         auto& n=m.vertices[i].normal;
         n=glm::length(n)>0 ? glm::normalize(n) : glm::vec3(0,0,1);

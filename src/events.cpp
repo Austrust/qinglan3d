@@ -15,6 +15,11 @@ void App::connectWindow() {
     g_signal_connect(window,"key-press-event",G_CALLBACK(+[](GtkWidget*,GdkEventKey* event,App* a)->gboolean{
         bool used=false;a->key(event,used);return used;
     }),this);
+    g_signal_connect(window,"key-release-event",G_CALLBACK(+[](GtkWidget*,GdkEventKey* event,App* a)->gboolean{
+        if ((event->keyval==GDK_KEY_Shift_L || event->keyval==GDK_KEY_Shift_R) && a->mode==Measure::Distance
+            && (a->view.hover.part>=0 || a->hoverTimer)) a->queueHover(a->hoverPos,false);
+        return FALSE;
+    }),this);
     GtkTargetEntry entry{const_cast<char*>("text/uri-list"),0,0};
     gtk_drag_dest_set(window,GtkDestDefaults(GTK_DEST_DEFAULT_MOTION|GTK_DEST_DEFAULT_DROP),&entry,1,GDK_ACTION_COPY);
     g_signal_connect(window,"drag-motion",G_CALLBACK(+[](GtkWidget*,GdkDragContext*,gint,gint,guint,App* a)->gboolean{
@@ -33,7 +38,7 @@ void App::connectWindow() {
 }
 
 void App::connectCanvas() {
-    gtk_widget_add_events(hud,GDK_BUTTON_PRESS_MASK|GDK_BUTTON_RELEASE_MASK|GDK_POINTER_MOTION_MASK|
+    gtk_widget_add_events(hud,GDK_BUTTON_PRESS_MASK|GDK_BUTTON_RELEASE_MASK|GDK_POINTER_MOTION_MASK|GDK_LEAVE_NOTIFY_MASK|
                            GDK_SCROLL_MASK|GDK_SMOOTH_SCROLL_MASK);
     on(gl,"unrealize",[this]{
         gtk_gl_area_make_current(GTK_GL_AREA(gl));
@@ -55,12 +60,20 @@ void App::connectCanvas() {
         a->view.resize(allocation->width,allocation->height);a->redraw();
     }),this);
     g_signal_connect(hud,"draw",G_CALLBACK(+[](GtkWidget*,cairo_t* cr,App* a)->gboolean{
-        drawHud(cr,a->view,a->mode,a->units);return FALSE;
+        drawHud(cr,a->view,a->mode,a->units,a->reading);
+        if (a->dragging && a->rotating) {
+            auto p=a->view.project(a->orbitStart.pivot);
+            cairo_new_path(cr);cairo_arc(cr,p.x,p.y,5,0,6.283185307);
+            cairo_set_source_rgba(cr,1,1,1,.9);cairo_set_line_width(cr,4);cairo_stroke_preserve(cr);
+            cairo_set_source_rgb(cr,.02,.5,.46);cairo_set_line_width(cr,2);cairo_stroke(cr);
+        }
+        return FALSE;
     }),this);
     g_signal_connect(hud,"button-press-event",G_CALLBACK(+[](GtkWidget* w,GdkEventButton* e,App* a)->gboolean{
         if (!a->doc || e->button>3) return FALSE;
         gtk_widget_grab_focus(w);
         a->dragButton=e->button;a->dragging=false;
+        a->rotating=e->button==1 && !(e->state&GDK_SHIFT_MASK);
         a->last=a->down=glm::vec2(e->x,e->y);
         if (e->type==GDK_2BUTTON_PRESS && e->button==1) {
             a->dragButton=0;
@@ -68,14 +81,20 @@ void App::connectCanvas() {
         }
         return TRUE;
     }),this);
+    g_signal_connect(hud,"leave-notify-event",G_CALLBACK(+[](GtkWidget*,GdkEventCrossing*,App* a)->gboolean{
+        if (a->view.hover.part>=0 || a->hoverTimer) a->redraw();
+        return FALSE;
+    }),this);
     g_signal_connect(hud,"motion-notify-event",G_CALLBACK(+[](GtkWidget*,GdkEventMotion* e,App* a)->gboolean{
-        if (!a->dragButton || !a->doc) return FALSE;
+        if (!a->doc) return FALSE;
         glm::vec2 p(e->x,e->y);
+        if (!a->dragButton) {a->queueHover(p,e->state&GDK_SHIFT_MASK);return FALSE;}
         if (!a->dragging && glm::distance(p,a->down)<3.5f) return TRUE;
+        if (!a->dragging && a->rotating) a->orbitStart=a->view.beginOrbit(a->down);
         a->dragging=true;
         auto delta=p-a->last;a->last=p;
-        if (a->dragButton==1 && !(e->state&GDK_SHIFT_MASK)) {
-            a->view.orbit(delta.x,delta.y);
+        if (a->rotating) {
+            a->view.orbit(a->orbitStart,p-a->down);
             if (a->orient!=7) {a->orient=7;title(a->orientation,"自由视角  ▾");}
         } else a->view.pan(delta.x,delta.y);
         a->redraw();return TRUE;
@@ -94,7 +113,8 @@ void App::connectCanvas() {
                 } else a->showAll();
             }
         }
-        a->dragButton=0;a->dragging=false;return TRUE;
+        if (a->dragging && a->rotating) gtk_widget_queue_draw(a->hud);
+        a->dragButton=0;a->dragging=a->rotating=false;return TRUE;
     }),this);
     g_signal_connect(hud,"scroll-event",G_CALLBACK(+[](GtkWidget*,GdkEventScroll* e,App* a)->gboolean{
         double y=0;
@@ -108,13 +128,71 @@ void App::connectCanvas() {
     }),this);
 }
 
+bool App::selectingFace() const {
+    return mode==Measure::Face || (mode==Measure::EdgeFace && view.points.size()==1);
+}
+
+void App::queueHover(glm::vec2 p,bool shift) {
+    if (!view.measure || loading) return;
+    if (!featureMode(mode) && mode!=Measure::Distance && mode!=Measure::Circle && mode!=Measure::Centers) return;
+    // Coalesce motion events. Large models still support click picking without
+    // running repeated ray casts or mesh connectivity searches while moving.
+    if (doc->triangleCount+doc->lineCount>400000) return;
+    hoverPos=p;hoverShift=shift;
+    if (hoverTimer) return;
+    hoverTimer=g_timeout_add(45,+[](gpointer data)->gboolean{
+        auto& a=*static_cast<App*>(data);
+        a.hoverTimer=0;
+        if (a.dragButton || !a.ready || !a.view.measure || a.loading) return G_SOURCE_REMOVE;
+        Hit hit;
+        if (a.mode==Measure::Circle || a.mode==Measure::Centers) {
+            if (!axisAt(a.view,a.hoverPos)) hit=pickCircle(a.view,a.hoverPos,a.mode==Measure::Circle);
+            if (hit.part>=0 || a.view.hover.part>=0) {
+                a.view.hover=hit;gtk_widget_queue_draw(a.hud);
+            }
+            return G_SOURCE_REMOVE;
+        }
+        if (a.mode==Measure::Distance) {
+            if (!axisAt(a.view,a.hoverPos)) hit=a.view.pick(a.hoverPos,a.snap!=a.hoverShift);
+            const auto& last=a.view.hover;
+            bool changed=last.snapped!=hit.snapped || (hit.snapped && last.point!=hit.point);
+            a.view.hover=std::move(hit);
+            if (changed) gtk_widget_queue_draw(a.hud);
+            return G_SOURCE_REMOVE;
+        }
+        if (!axisAt(a.view,a.hoverPos)) hit=pickFeature(a.view,a.hoverPos,a.selectingFace());
+        for (auto& chosen:a.view.points) if (sameFeature(hit,chosen)) hit={};
+        if (!sameFeature(hit,a.view.hover) && (a.view.hover.feature || hit.feature)) {
+            a.view.hover=std::move(hit);a.redraw(true);
+        }
+        return G_SOURCE_REMOVE;
+    },this);
+}
+
 void App::click(glm::vec2 p,bool shift,bool twice) {
     if (auto dir=axisAt(view,p)) {direction(int(*dir));return;}
+    if (view.measure && featureMode(mode)) {
+        bool face=selectingFace();
+        auto hit=pickFeature(view,p,face);
+        if (!hit.feature) {
+            toast(face?(view.section>=0?"请点选模型原有表面，剖切填充面不能测面积":"请点选可见的模型表面"):
+                "请靠近模型轮廓边，必要时放大或切换到着色带边");
+            return;
+        }
+        if (view.points.size()>=2) view.points.clear();
+        if (!view.points.empty() && sameFeature(view.points.front(),hit)) {
+            toast(face?"请再选另一个面":"请再选另一条边");return;
+        }
+        view.points.push_back(std::move(hit));updateMeasure();redraw();return;
+    }
     bool circle=view.measure && (mode==Measure::Circle || mode==Measure::Centers);
-    auto h=circle?pickCircle(view,p):view.pick(p,view.measure && (snap!=shift));
+    auto h=circle?pickCircle(view,p,mode==Measure::Circle):view.pick(p,view.measure && (snap!=shift));
     if (view.measure) {
-        if (circle && h.part<0) {toast("未识别完整圆边。可放大后再点，或改用三点定圆");return;}
+        if (circle && h.part<0) {
+            toast(mode==Measure::Circle?"未识别到圆，请点圆边或孔壁，或用「更多 › 三点定圆」":"请点圆形轮廓线来确定圆心");return;
+        }
         if (h.part<0) {toast("请在可见的模型表面选点");return;}
+        if (circle && toastTimer) toast({});
         if (view.points.size()>=pointCount(mode)) view.points.clear();
         view.points.push_back(h);updateMeasure();redraw();
     } else {
@@ -122,7 +200,14 @@ void App::click(glm::vec2 p,bool shift,bool twice) {
         if (twice) fit(h.part);
     }
 }
-void App::scroll(float factor,glm::vec2 p) {if (doc) {view.zoom(factor,p);redraw();}}
+void App::scroll(float factor,glm::vec2 p) {
+    if (!doc) return;
+    view.zoom(factor,p);
+    if (dragging && rotating) {
+        orbitStart={orbitStart.pivot,view.target,view.camera};down=last;
+    }
+    redraw();
+}
 
 void App::key(GdkEventKey* event,bool& used) {
     auto code=gdk_keyval_to_lower(event->keyval);
@@ -135,6 +220,8 @@ void App::key(GdkEventKey* event,bool& used) {
     if (ctrl && code==GDK_KEY_q) {gtk_widget_destroy(window);return;}
     if (code==GDK_KEY_F1) {help();return;}
     if (!doc) {used=false;return;}
+    if ((code==GDK_KEY_Shift_L || code==GDK_KEY_Shift_R) && mode==Measure::Distance &&
+        (view.hover.part>=0 || hoverTimer)) queueHover(hoverPos,true);
     if (gtk_widget_is_focus(position)) {
         if (code==GDK_KEY_Escape) {updatePlane();gtk_widget_grab_focus(gl);}
         else if (code==GDK_KEY_Return || code==GDK_KEY_KP_Enter) {
@@ -163,7 +250,9 @@ void App::key(GdkEventKey* event,bool& used) {
             if (!view.points.empty()) {view.points.pop_back();updateMeasure();redraw();}
             break;
         case GDK_KEY_b:case GDK_KEY_r:
-            mode=code==GDK_KEY_b?Measure::Centers:Measure::Circle;setTool(Tool::Measure);break;
+            setMeasure(code==GDK_KEY_b?Measure::Centers:Measure::Circle);break;
+        case GDK_KEY_e:setMeasure(Measure::Edge);break;
+        case GDK_KEY_s:setMeasure(Measure::Face);break;
         case GDK_KEY_Escape:
             if (!view.points.empty()) {view.points.clear();updateMeasure();redraw();}
             else if (tool!=Tool::None) setTool(Tool::None);
@@ -177,7 +266,10 @@ void App::key(GdkEventKey* event,bool& used) {
         case GDK_KEY_i:isolateSelected();break;
         case GDK_KEY_c:toggle(Tool::Section);break;
         case GDK_KEY_x:toggle(Tool::Explode);break;
-        case GDK_KEY_m:toggle(Tool::Measure);break;
+        case GDK_KEY_m:
+            if (view.measure && mode==Measure::Distance) setTool(Tool::None);
+            else setMeasure(Measure::Distance);
+            break;
         case GDK_KEY_p:toggle(Tool::Split);break;
         case GDK_KEY_d:check(darkButton,!view.dark);break;
         case GDK_KEY_g:check(gridButton,!view.grid);break;
@@ -229,7 +321,7 @@ void App::capture() {
     auto* surface=gdk_cairo_surface_create_from_pixbuf(pixels,scale,nullptr);
     g_object_unref(pixels);
     auto* cr=cairo_create(surface);
-    drawHud(cr,view,mode,units);cairo_destroy(cr);
+    drawHud(cr,view,mode,units,reading);cairo_destroy(cr);
     auto code=cairo_surface_write_to_png(surface,shotPath.c_str());
     cairo_surface_destroy(surface);
     if (code!=CAIRO_STATUS_SUCCESS) {

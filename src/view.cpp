@@ -14,6 +14,7 @@ void View::reset(const Document* document) {
     slice = 0.5f;
     reverse = measure = false;
     points.clear();
+    hover = {};
     orient(Direction::Iso);
 }
 
@@ -90,9 +91,22 @@ void View::fit(int only) {
     target -= conjugate(camera) * vec3(0,22.f * pixel(),0);
 }
 
-void View::orbit(float dx, float dy) {
-    float step = 3.6f / std::max(280, std::min(width, height));
-    camera = normalize(angleAxis(dy * step, vec3(1,0,0)) * camera * angleAxis(dx * step, vec3(0,0,1)));
+Orbit View::beginOrbit(vec2 cursor) const {
+    const auto hit=pick(cursor,false,true);
+    return {hit.part>=0?hit.point:vec3(0),target,camera};
+}
+
+void View::orbit(const Orbit& start, vec2 drag) {
+    // Use total displacement so event coalescing and a return to the press
+    // position cannot accumulate roll or drift. Both axes are screen-relative.
+    const float pixels=length(drag);
+    if (!pixels) {camera=start.camera;target=start.target;return;}
+    const float step=pi<float>()/std::max(280,std::min(width,height));
+    const auto turn=angleAxis(pixels*step,vec3(drag.y,drag.x,0)/pixels);
+    camera=normalize(turn*start.camera);
+    // Keep the pivot's camera coordinates unchanged, including its depth.
+    const dvec3 base=dvec3(start.pivot)-dvec3(start.target);
+    target=dvec3(start.pivot)-inverse(dquat(camera))*(dquat(start.camera)*base);
 }
 
 void View::pan(float dx, float dy) { target -= conjugate(camera) * vec3(dx * pixel(), -dy * pixel(), 0); }
@@ -155,7 +169,7 @@ bool intersects(Box box, vec3 origin, vec3 direction, float nearest) {
 }
 } // namespace
 
-Hit View::pick(vec2 cursor, bool snap) const {
+Hit View::pick(vec2 cursor, bool snap, bool surfacesOnly) const {
     Hit hit;
     if (!doc) return hit;
     vec3 ray = conjugate(camera) * vec3(0,0,-1);
@@ -171,6 +185,7 @@ Hit View::pick(vec2 cursor, bool snap) const {
         const auto& m = doc->scene.meshes[doc->scene.parts[i].mesh];
         Box box = doc->boxes[i].shifted(offset(i));
         bool linesOnly = m.triangles.empty();
+        if (linesOnly && surfacesOnly) continue;
         if (linesOnly) { box.low -= pixel()*5; box.high += pixel()*5; }
         if (!intersects(box,origin,ray,nearest)) continue;
         auto world = transform(i);
@@ -208,9 +223,12 @@ Hit View::pick(vec2 cursor, bool snap) const {
             if (!(d >= 0)) continue;
             if (checkCap && d>atPlane) cuts.push_back(d);
             if (d>=nearest) continue;
-            vec3 p = origin + d * ray;
+            // Interpolate in the hit triangle to retain exact coordinates on
+            // axis-aligned faces, even when the ray origin is far away.
+            vec3 p = world * vec4(a + u*e1 + v*e2,1);
             if (dot(clip,vec4(p,1)) < 0) continue;
             hit = {int(i),p,false}; nearest = d;onCap=false;
+            hit.triangle = uint32_t(j);
             face = {world * vec4(a,1), world * vec4(b,1), world * vec4(c,1)};
         }
         // Shared edges can produce two intersections at the same depth.
@@ -245,7 +263,7 @@ void View::setVisible(int part, bool show) {
     if (part < 0 || size_t(part) >= hidden.size()) return;
     hidden[part] = !show;
     if (!show && selected == part) selected = -1;
-    if (!show) points.clear();
+    if (!show) { points.clear(); hover={}; }
 }
 
 void View::showAll() { std::fill(hidden.begin(),hidden.end(),false); }
@@ -254,6 +272,7 @@ void View::isolate() {
     std::fill(hidden.begin(),hidden.end(),true);
     hidden[selected] = false;
     points.clear();
+    hover = {};
     fit(selected);
 }
 } // namespace ql

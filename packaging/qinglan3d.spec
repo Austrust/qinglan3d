@@ -1,5 +1,5 @@
 Name:           qinglan3d
-Version:        0.1.1
+Version:        0.2.1
 Release:        1%{?dist}
 Summary:        Offline 3D CAD and mesh viewer with a Chinese user interface
 Summary(zh_CN): 轻览 3D 离线机械模型与装配查看器
@@ -50,5 +50,11 @@ test "$(%{buildroot}%{_bindir}/%{name} --version)" = '%{name} %{version}'
 %doc %{_docdir}/%{name}/
 
 %changelog
+* Sun Dec 27 2026 Qinglan 3D <135037522+Austrust@users.noreply.github.com> - 0.2.1-1
+- Orbit about the pointer hit and show diameter and radius together.
+
+* Sun Dec 27 2026 Qinglan 3D <135037522+Austrust@users.noreply.github.com> - 0.2.0-1
+- Measure edge length, surface area, minimum gaps and XYZ components.
+
 * Sun Dec 27 2026 Qinglan 3D <135037522+Austrust@users.noreply.github.com> - 0.1.1-1
 - Build and test the viewer and the model reader on Fedora 45.

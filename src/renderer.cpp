@@ -241,6 +241,9 @@ void Renderer::resize(int w, int h) {
 
 void Renderer::releaseMeshes() {
     for (auto& m : gpu) { glDeleteVertexArrays(2,m.vao); glDeleteBuffers(3,m.buf); }
+    for (auto& h:highlights) {
+        glDeleteVertexArrays(1,&h.vao);glDeleteBuffers(1,&h.buffer);h={};
+    }
     gpu.clear();
 }
 void Renderer::release() {
@@ -282,6 +285,37 @@ void Renderer::upload(const Scene& scene) {
     glBindVertexArray(0);
     glBindBuffer(GL_ARRAY_BUFFER,0);
     dirty = false;
+}
+
+// Blend only visible samples, using the same clipping plane as the model. A
+// separate buffer is needed for non-contiguous, welded STL face selections.
+void Renderer::highlightFaces(const View& view) {
+    const vec4 colors[]={{.03f,.90f,.78f,.58f},{1.f,.52f,.08f,.69f},{.35f,.84f,1.f,.38f}};
+    glDepthMask(GL_FALSE);
+    glEnable(GL_POLYGON_OFFSET_FILL);glPolygonOffset(-1.f,-1.f);
+    set(line,"model",mat4(1));
+    for (size_t i=0;i<3;++i) {
+        if (i!=2 && i>=view.points.size()) continue;
+        const auto& hit=i==2?view.hover:view.points[i];
+        if (!hit.feature || hit.feature->stride!=3) continue;
+        const auto& vertices=hit.feature->vertices;
+        auto& h=highlights[i];
+        if (!h.vao) {
+            glGenVertexArrays(1,&h.vao);glGenBuffers(1,&h.buffer);
+            glBindVertexArray(h.vao);glBindBuffer(GL_ARRAY_BUFFER,h.buffer);
+            glEnableVertexAttribArray(0);
+            glVertexAttribPointer(0,3,GL_DOUBLE,GL_FALSE,sizeof(dvec3),nullptr);
+        }
+        glBindVertexArray(h.vao);
+        if (h.source.lock()!=hit.feature) {
+            glBindBuffer(GL_ARRAY_BUFFER,h.buffer);
+            glBufferData(GL_ARRAY_BUFFER,vertices.size()*sizeof(dvec3),vertices.data(),GL_DYNAMIC_DRAW);
+            h.source=hit.feature;
+        }
+        set(line,"tint",colors[i]);
+        glDrawArrays(GL_TRIANGLES,0,GLsizei(vertices.size()));
+    }
+    glDisable(GL_POLYGON_OFFSET_FILL);glDepthMask(GL_TRUE);
 }
 
 void Renderer::render(const View& view, int scale) {
@@ -402,6 +436,7 @@ void Renderer::render(const View& view, int scale) {
         if (wire) glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);
         glEnable(GL_BLEND);
         glUseProgram(line); set(line,"vp",vp); set(line,"plane",clip);
+        if (view.measure && (!view.points.empty() || view.hover.feature)) highlightFaces(view);
         auto modelLoc = loc(line,"model"), colorLoc = loc(line,"tint");
         for (size_t i=0; i<view.hidden.size(); ++i) {
             if (view.hidden[i]) continue;

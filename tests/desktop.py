@@ -90,8 +90,20 @@ def demo(exe, output, source, commands, size):
                     a,b,c,d = op[5:].split(',')
                     x('mousemove', '--window', wid, a,b, 'mousedown', 1, 'mousemove', '--window', wid, c,d,
                       'sleep', '.1', 'mouseup', 1)
+                elif op.startswith('press='):
+                    x('mousemove', '--window', wid, *op[6:].split(','), 'mousedown', 1)
+                elif op == 'release':
+                    x('mouseup', 1)
                 elif op.startswith('drop='):
                     drop_file(wid, Path(op[5:]).resolve(strict=True))
+                elif op.startswith('hover='):
+                    x('mousemove', '--window', wid, *op[6:].split(','))
+                elif op.startswith('clipboard='):
+                    gi.require_version('Gtk', '3.0')
+                    from gi.repository import Gtk
+                    content = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).wait_for_text()
+                    assert content == op[10:], (content, op[10:])
+                    print('Clipboard OK', content, flush=True)
                 elif op.startswith('click='):
                     x('mousemove','--window',wid,*op[6:].split(','),'click','1')
                 elif op.startswith('type='):

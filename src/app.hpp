@@ -22,6 +22,7 @@ class App {
     View view;
     Renderer renderer;
     Measure mode = Measure::Distance;
+    Reading reading;
     Tool tool = Tool::None;
     Units units;
     int orient = 0, axis = 0;
@@ -30,9 +31,13 @@ class App {
     bool sectionOn = false, explodeOn = false;
     unsigned dragButton = 0;
     glm::vec2 down{}, last{};
+    Orbit orbitStart;
+    bool rotating = false;
     std::string shotPath;
     int status = 0;
-    guint toastTimer = 0;
+    guint toastTimer = 0, hoverTimer = 0;
+    glm::vec2 hoverPos{};
+    bool hoverShift = false;
     GCancellable* loading = nullptr;
     std::vector<std::string> recent;
     struct Change { int index; Part part; size_t parts, meshes; };
@@ -42,7 +47,7 @@ class App {
     Widget tree{}, filter{}, fileName{}, fileType{}, count{}, sizeTitle{}, unitMenu{}, sizeLabel[3]{};
     Widget openRecent{}, menu{}, sideToggle{}, hide{}, isolate{}, reveal{}, shot{}, tools[4]{};
     Widget ribbon{}, pages[4]{}, floating{}, orientation{}, styleButton{}, gridButton{}, darkButton{};
-    Widget modeButton{}, snapButton{}, result{}, details{}, copy{}, sectionSlider{}, planeButtons[3]{}, reverse{}, sliceLabel{}, position{}, fill{};
+    Widget modes[4]{}, modeButton{}, snapButton{}, result{}, details{}, copy{}, sectionSlider{}, planeButtons[3]{}, reverse{}, sliceLabel{}, position{}, fill{};
     Widget explodeSlider{}, explodeLabel{}, splitByPlane{}, splitBodies{}, exportPart{}, undoButton{};
     GtkTreeStore* store = nullptr;
     GtkTreeViewColumn* eyeColumn = nullptr;
@@ -57,7 +62,10 @@ class App {
     void buildViewport(Widget body);
     void connectCanvas();
     void connectWindow();
-    void redraw();
+    void redraw(bool keepHover=false);
+    void queueHover(glm::vec2 p,bool shift);
+    bool selectingFace() const;
+    void setMeasure(Measure next);
     void render();
     void screenshot();
     void capture();

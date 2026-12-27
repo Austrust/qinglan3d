@@ -7,7 +7,7 @@
 namespace ql {
 using namespace ui;
 namespace {
-const char* const modeNames[]={"两点距离","三点角度","三点定圆","点到平面","圆边直径","圆心距"};
+const char* const modeNames[]={"两点 XYZ","选边","选面","直径/半径","边到面","三点角度","三点定圆","点到平面","圆心距"};
 const char* const views[]={"等轴测","正视","右视","俯视","后视","左视","仰视","自由视角"};
 const char* const styles[]={"着色带边","着色","线框","透视内部"};
 const char* const axes[]={"X","Y","Z"};
@@ -82,7 +82,7 @@ void App::buildHeader(Widget root) {
     },true));
     const std::array<const char*,4> icons{"ruler","cut","explode","split"};
     const std::array<const char*,4> names{"测量","剖切","爆炸","分割"};
-    const std::array<const char*,4> hints{"测量距离、角度、直径或垂距  M","打开或关闭剖切  C","展开或收拢装配  X","沿平面或按连通体拆分零件  P"};
+    const std::array<const char*,4> hints{"测量三轴间距、边长、面积、角度或孔径  M","打开或关闭剖切  C","展开或收拢装配  X","沿平面或按连通体拆分零件  P"};
     for (int i=0;i<4;++i) {
         tools[i]=add(bar,button(icons[i],names[i],hints[i],[this,i]{
             if (!updating) toggle(Tool(i+1));
@@ -99,24 +99,31 @@ void App::buildRibbon(Widget root) {
     for (auto& p:pages) p=add(ribbon,box(false,6),true);
     add(ribbon,button("close","","关闭工具  Esc",[this]{setTool(Tool::None);},false,"sm"));
     auto* p=pages[0];
-    modeButton=add(p,button("","两点距离  ▾","选择测量方式",[this]{
+    const char* hints[]={"两点沿模型 X、Y、Z 轴的间距  M","选一条边看长度，选两条边看最短间距  E","选一个面看面积，选两个面看最短间距  S","点圆边、圆弧、孔壁或圆柱面，同时看直径和半径  R"};
+    for (size_t i=0;i<std::size(modes);++i) {
+        modes[i]=add(p,button("",modeNames[i],hints[i],[this,i]{
+            if (updating) return;
+            if (mode!=Measure(i)) setMeasure(Measure(i));
+            else check(modes[i],true);
+        },true,"sm"));
+    }
+    modeButton=add(p,button("","更多  ▾","边到面、三点角度、三点定圆、点到平面和圆心距",[this]{
         Items items;
-        for (int i=0;i<6;++i) items.push_back({modeNames[i],[this,i]{
-            mode=Measure(i);view.points.clear();updateMeasure();redraw();
-        }});
+        for (size_t i=std::size(modes);i<std::size(modeNames);++i)
+            items.push_back({modeNames[i],[this,i]{setMeasure(Measure(i));}});
         popup(modeButton,items);
     },false,"outline"));
     snapButton=add(p,button("snap","吸附","吸附最近的三角面顶点，按住 Shift 临时反转",[this]{snap=active(snapButton);},true,"sm"));
     check(snapButton,snap);
     divider(p);
-    result=add(p,label("","result"));details=add(p,label("","subtle",true),true);
+    auto* values=add(p,box(true,1),true);
+    result=add(values,label("","result",true));details=add(values,label("","subtle",true));
     copy=add(p,button("copy","","复制测量结果",[this]{
-        auto r=measure(view.points,mode,units);
-        if (!r.valid) return;
-        auto data=r.text+"  "+r.details;
+        if (!reading.valid) return;
+        auto data=reading.text+(reading.details.empty()?"":"  "+reading.details)+reading.sizes;
         gtk_clipboard_set_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD),data.c_str(),-1);toast("已复制测量值");
     },false,"sm"));
-    add(p,button("reset","重选","清空测量点",[this]{view.points.clear();updateMeasure();redraw();},false,"sm"));
+    add(p,button("reset","重选","清空测量选择  Esc",[this]{view.points.clear();updateMeasure();redraw();},false,"sm"));
 
     p=pages[1];
     add(p,label("剖切","strong"));
@@ -265,7 +272,14 @@ void App::updateTools() {
 
 void App::toggle(Tool next) {
     if (!doc || (next==Tool::Explode && doc->scene.parts.size()<2)) return;
+    if (next==Tool::Measure && tool!=Tool::Measure) mode=Measure::Distance;
     setTool(tool==next?Tool::None:next);
+}
+
+void App::setMeasure(Measure next) {
+    mode=next;
+    if (tool!=Tool::Measure) {setTool(Tool::Measure);return;}
+    view.points.clear();updateMeasure();redraw();
 }
 
 void App::setTool(Tool next) {
@@ -320,20 +334,58 @@ void App::centerPlane() {
 }
 
 void App::updateMeasure() {
-    auto r=measure(view.points,mode,units);
-    title(modeButton,std::string(modeNames[int(mode)])+"  ▾");
+    // Keep the closest-point search out of the render loop during orbit and zoom.
+    reading=measure(view.points,mode,units);
+    updating=true;
+    for (size_t i=0;i<std::size(modes);++i) check(modes[i],size_t(mode)==i);
+    updating=false;
+    title(modeButton,std::string(size_t(mode)<std::size(modes)?"更多":modeNames[int(mode)])+"  ▾");
     bool circle=mode==Measure::Circle || mode==Measure::Centers;
-    gtk_widget_set_sensitive(snapButton,!circle);
-    if (tool==Tool::Measure) text(footerHint,circle?"点选完整圆边    测量值基于预览网格":"按住 Shift 反转吸附    测量值基于预览网格");
-    text(result,r.text);text(details,r.details.empty()?"基于预览网格，结果为近似值":r.details);
-    tip(details,r.details);gtk_widget_set_sensitive(copy,r.valid);
+    show(snapButton,!circle && !featureMode(mode));
+    if (tool==Tool::Measure) {
+        if (featureMode(mode)) text(footerHint,sectionOn?"测量整条边或整个面，包含剖切隐藏的部分":"间距取网格最近点    Backspace 撤回    Esc 重选");
+        else text(footerHint,circle?"Ø 直径    R 半径    更多 › 三点定圆":"按住 Shift 反转吸附    测量值基于预览网格");
+    }
+    auto note=reading.hint.empty()?reading.details:reading.hint;
+    if (note.empty()) note=mode==Measure::Distance?"分别显示 X、Y、Z 三轴间距":"基于预览网格，结果为近似值";
+    // Keep the two selected sizes on the first row and XYZ on the second.
+    // Pango ranges are byte offsets in the original UTF-8 label.
+    const auto primary=reading.text+reading.sizes;
+    text(result,primary);tip(result,primary);
+    auto* attrs=pango_attr_list_new();
+    auto colorRange=[&](size_t at,size_t end,unsigned color) {
+        if (at==std::string::npos) return;
+        auto* attr=pango_attr_foreground_new((color>>16)*257,((color>>8)&255)*257,(color&255)*257);
+        attr->start_index=at;attr->end_index=end;
+        pango_attr_list_insert(attrs,attr);
+    };
+    if (mode==Measure::Distance && reading.valid) {
+        const unsigned rgb[]={0xc53850,0x087957,0x2c66c5};
+        for (int i=0;i<3;++i) {
+            auto at=primary.find(std::string("Δ")+axes[i]);
+            colorRange(at,at+3,rgb[i]);
+        }
+    } else if (!reading.sizes.empty()) {
+        auto* scale=pango_attr_scale_new(.90);
+        scale->start_index=reading.text.size();
+        pango_attr_list_insert(attrs,scale);
+        auto second=primary.find("②");
+        colorRange(primary.find("①"),second,0x00776b);
+        colorRange(second,primary.size(),0xad4d0a);
+    }
+    gtk_label_set_attributes(GTK_LABEL(result),attrs);pango_attr_list_unref(attrs);
+    text(details,note);tip(details,note);gtk_widget_set_sensitive(copy,reading.valid);
 }
 void App::fit(int only) { view.fit(only);redraw(); }
 void App::direction(int target) {
     orient=target;view.orient(Direction(target));updateTools();redraw();
 }
 void App::chooseStyle(int value) {view.style=Style(value);updateTools();redraw();}
-void App::redraw() {
+void App::redraw(bool keepHover) {
+    if (!keepHover) {
+        if (hoverTimer) {g_source_remove(hoverTimer);hoverTimer=0;}
+        view.hover={};
+    }
     if (!ready) return;
     gtk_gl_area_queue_render(GTK_GL_AREA(gl));gtk_widget_queue_draw(hud);
 }

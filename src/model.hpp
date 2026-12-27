@@ -15,10 +15,27 @@ struct Vertex {
 };
 static_assert(sizeof(Vertex) == 28 && sizeof(glm::vec3) == 12);
 
+struct FeatureRange {
+    uint32_t first, count; // offsets and sizes in individual indices or edge points
+    double value;          // local source area or length, 0 to derive from the mesh
+};
+static_assert(sizeof(FeatureRange) == 16);
+
+struct RoundGeometry {
+    uint32_t first; // first edge point or triangle index in a FeatureRange
+    uint32_t cylinder; // a cylinder's center can slide along its axis
+    glm::vec3 center, axis;
+    double radius;
+};
+static_assert(sizeof(RoundGeometry)==40);
+
 struct Mesh {
     std::vector<Vertex> vertices;
     std::vector<uint32_t> triangles; // indices, 3 per triangle
     std::vector<glm::vec3> edges;   // feature lines, 2 points per segment
+    // Optional sorted, disjoint ranges in triangles and edges respectively.
+    std::vector<FeatureRange> faces, curves;
+    std::vector<RoundGeometry> roundFaces, roundEdges;
 };
 
 inline constexpr glm::vec3 steel{0.64f, 0.73f, 0.81f};

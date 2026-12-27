@@ -4,7 +4,7 @@
 #include <limits>
 
 namespace ql {
-inline constexpr char cacheVersion[] = "QL3D-01";
+inline constexpr char cacheVersion[] = "QL3D-03";
 struct Box {
     glm::vec3 low{std::numeric_limits<float>::max()};
     glm::vec3 high{std::numeric_limits<float>::lowest()};

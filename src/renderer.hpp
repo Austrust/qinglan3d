@@ -13,12 +13,17 @@ class Renderer {
         GLsizei indexCount = 0, lineCount = 0;
     };
     std::vector<Geometry> gpu;
+    struct Highlight {
+        GLuint vao=0, buffer=0;
+        std::weak_ptr<const Feature> source;
+    } highlights[3];
     GLuint solid = 0, line = 0, background = 0, cap = 0, depth = 0, empty = 0;
     GLuint samplesFbo = 0, buffers[2]{}, shadowMap = 0, shadowFbo = 0;
     int width = 0, height = 0;
     void init();
     void resize(int w, int h);
     void upload(const Scene& scene);
+    void highlightFaces(const View& view);
     void releaseMeshes();
     void releaseBuffer();
 public:

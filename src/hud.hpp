@@ -6,5 +6,5 @@
 
 namespace ql {
 std::optional<Direction> axisAt(const View& view, glm::vec2 p);
-void drawHud(cairo_t* cr, const View& view, Measure mode, Units units);
+void drawHud(cairo_t* cr,const View& view,Measure mode,const Units& units,const Reading& reading);
 } // namespace ql

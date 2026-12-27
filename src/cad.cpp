@@ -1,11 +1,15 @@
 #include "model.hpp"
 
+#include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Surface.hxx>
 #include <BRepBndLib.hxx>
+#include <BRepGProp.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
+#include <GProp_GProps.hxx>
 #include <IGESCAFControl_Reader.hxx>
 #include <OSD_ThreadPool.hxx>
 #include <Poly_PolygonOnTriangulation.hxx>
@@ -19,6 +23,7 @@
 #include <TopTools_MapOfShape.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
+#include <TopoDS_Face.hxx>
 #include <XCAFDoc_ColorTool.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
@@ -61,6 +66,55 @@ glm::mat4 matrix(const TopLoc_Location& loc) {
 }
 
 glm::vec3 point(const gp_Pnt& p) {return {p.X(),p.Y(),p.Z()};}
+
+// Preserve analytic circles independently of tessellation density and seams.
+void addRound(std::vector<RoundGeometry>& out,uint32_t first,const gp_Ax1& axis,double radius,bool cylinder) {
+    const auto p=point(axis.Location());const auto& n=axis.Direction();
+    if (!(radius>0 && radius<1e16) || !glm::all(glm::lessThan(glm::abs(p),glm::vec3(1e16f)))) return;
+    out.push_back({first,uint32_t(cylinder),p,{n.X(),n.Y(),n.Z()},radius});
+}
+
+void roundEdge(std::vector<RoundGeometry>& out,uint32_t first,const TopoDS_Edge& edge,bool disk=false) {
+    try {
+        BRepAdaptor_Curve curve(edge);
+        if (curve.GetType()!=GeomAbs_Circle || (disk && !curve.IsClosed())) return;
+        const auto circle=curve.Circle();
+        addRound(out,first,circle.Axis(),circle.Radius(),false);
+    } catch (const Standard_Failure&) {}
+}
+
+void roundFace(Mesh& mesh,const TopoDS_Face& face) {
+    try {
+        const auto first=mesh.faces.back().first;
+        BRepAdaptor_Surface surface(face,false);
+        if (surface.GetType()==GeomAbs_Cylinder) {
+            const auto cylinder=surface.Cylinder();
+            addRound(mesh.roundFaces,first,cylinder.Axis(),cylinder.Radius(),true);
+        } else if (surface.GetType()==GeomAbs_Plane) {
+            // A flat disk is unambiguous. An annulus has two candidate radii.
+            TopExp_Explorer e(face,TopAbs_EDGE);
+            if (!e.More()) return;
+            auto edge=TopoDS::Edge(e.Current());e.Next();
+            if (!e.More()) roundEdge(mesh.roundFaces,first,edge,true);
+        }
+    } catch (const Standard_Failure&) {}
+}
+
+// Measure each trimmed face or unique edge once per mesh definition. A missing
+// or invalid geometric representation still leaves the mesh range usable.
+template<class Shape> FeatureRange feature(size_t first,size_t end,const Shape& shape) {
+    if(end>UINT32_MAX) throw Error("零件网格超出索引范围");
+    FeatureRange range{uint32_t(first),uint32_t(end-first),0};
+    try {
+        if(!BRep_Tool::IsGeometric(shape)) return range;
+        GProp_GProps props;
+        if(shape.ShapeType()==TopAbs_FACE) BRepGProp::SurfaceProperties(shape,props,1.e-6);
+        else BRepGProp::LinearProperties(shape,props);
+        double value=props.Mass();
+        if(value>0 && std::isfinite(value)) range.value=value;
+    } catch(const Standard_Failure&) {}
+    return range;
+}
 
 bool readColor(const Handle(XCAFDoc_ColorTool)& tool,const TDF_Label& l,glm::vec3& color) {
     Quantity_Color q;
@@ -143,18 +197,24 @@ struct Builder {
                 if(glm::dot(n,n)>0) n=glm::normalize(n);
             }
         }
+        mesh.faces.push_back(feature(start,mesh.triangles.size(),face));
+        roundFace(mesh,face);
         // Use the face polygon to follow curved edges exactly at the mesh resolution.
         for(TopExp_Explorer e(face,TopAbs_EDGE);e.More();e.Next()) {
             const auto& edge=TopoDS::Edge(e.Current());
             if(seen.Contains(edge) || BRep_Tool::Degenerated(edge) || BRep_Tool::IsClosed(edge,face)) continue;
             const auto& p=BRep_Tool::PolygonOnTriangulation(edge,tri,loc);
             if(p.IsNull()) continue;
-            seen.Add(edge);
+            const auto first=mesh.edges.size();
             for(int i=2;i<=p->NbNodes();++i) {
                 auto a=mesh.vertices.at(base+p->Node(i-1)-1).position;
                 auto b=mesh.vertices.at(base+p->Node(i)-1).position;
                 if(a!=b) mesh.edges.insert(mesh.edges.end(),{a,b});
             }
+            if(first==mesh.edges.size()) continue;
+            mesh.curves.push_back(feature(first,mesh.edges.size(),edge));
+            roundEdge(mesh.roundEdges,mesh.curves.back().first,edge);
+            seen.Add(edge);
         }
     }
 

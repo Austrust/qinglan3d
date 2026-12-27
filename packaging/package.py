@@ -87,7 +87,8 @@ def source(tar, version):
              'assets/QL-32.step', 'packaging/SW-NOTICES.txt', 'packaging/copyright',
              'packaging/qinglan3d.desktop', 'packaging/qinglan3d.xml', 'packaging/package.py',
              'packaging/run-local.sh', 'packaging/qinglan3d.spec', 'docs/viewer.png',
-             'docs/measure.png', 'docs/section.png', 'docs/exploded.png']
+             'docs/measure.png', 'docs/section.png', 'docs/exploded.png', 'docs/xyz.png', 'docs/face-gap.png',
+             'docs/diameter.png']
     for pattern in ['src/**/*.hpp', 'src/**/*.cpp', 'tests/**/*.cpp', 'tests/**/*.py']:
         files.extend(p.relative_to(root).as_posix() for p in sorted(root.glob(pattern)))
     epoch = int(os.environ.get('SOURCE_DATE_EPOCH', (root / 'CMakeLists.txt').stat().st_mtime))
