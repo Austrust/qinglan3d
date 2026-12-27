@@ -86,6 +86,9 @@ void App::connectCanvas() {
         }
     });
     g_signal_connect(gl,"render",G_CALLBACK(+[](GtkGLArea*,GdkGLContext*,App* a)->gboolean{
+#ifdef __APPLE__
+        if (a->opt.trace) std::cerr<<"render model="<<bool(a->doc)<<'\n';
+#endif
         a->render();return TRUE;
     }),this);
     g_signal_connect(gl,"size-allocate",G_CALLBACK(+[](GtkWidget*,GtkAllocation* allocation,App* a){

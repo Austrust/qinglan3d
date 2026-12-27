@@ -10,8 +10,23 @@ Third-party library licenses apply to their respective components.
 
 This product uses Open CASCADE Technology (OCCT), distributed under the
 GNU Lesser General Public License version 2.1 with the OCCT exception.
-The application dynamically links to the system's shared libraries, which
-can be replaced with ABI-compatible versions. Their copyright notices,
+The application uses dynamically linked libraries. You may replace them
+with ABI-compatible builds and debug such modifications under their licenses.
+
+The Windows ZIP includes MSYS2.txt with versions, source locations and local
+build details. The accompanying license files are under share/licenses.
+For the lean builds, see packaging/cad-runtime/CMakeLists.txt in the source
+release. It uses unmodified OCCT 7.9.3 and libtiff 4.7.2 sources with optional
+codecs disabled. The corresponding upstream archives are available at
+https://codeload.github.com/Open-Cascade-SAS/OCCT/tar.gz/refs/tags/V7_9_3
+and https://download.osgeo.org/libtiff/tiff-4.7.2.tar.gz.
+
+The macOS app bundles Homebrew libraries under Contents/Frameworks.
+See Contents/Resources/Licenses/THIRD-PARTY.txt for versions and upstream
+sources, and the adjacent notices for individual license terms. Replacement
+libraries and the app may need fresh local signatures after modifications.
+
+On Linux the system supplies shared libraries. Their copyright notices,
 license terms and source details are in the corresponding distribution
 packages, including libocct-data-exchange-7.6t64, libassimp5, libpugixml1v5,
 libtbb12, libarchive13t64, libglu1-mesa, libgtk-3-0t64, librsvg2-2, libepoxy0

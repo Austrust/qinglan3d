@@ -208,9 +208,6 @@ void App::load(std::string path,bool refresh) {
 }
 
 void App::accept(std::shared_ptr<Document> incoming) {
-#ifdef __APPLE__
-    if (opt.trace) std::cerr<<"model_ready\n";
-#endif
     doc=std::move(incoming);history.clear();
     renderer.dirty=true;fitNext=firstFrame=true;
     dragButton=0;dragging=rotating=false;
@@ -234,6 +231,10 @@ void App::accept(std::shared_ptr<Document> incoming) {
     if (!doc->triangleCount) view.style=Style::Edges;
     populate();updateUnits(doc->scene.unit.empty()?-1:0);sync();
     gtk_widget_grab_focus(gl);redraw();
+#ifdef __APPLE__
+    if (opt.trace) std::cerr<<"viewport_mapped="<<gtk_widget_get_mapped(gl)<<" dimensions="
+                            <<gtk_widget_get_allocated_width(gl)<<'x'<<gtk_widget_get_allocated_height(gl)<<'\n';
+#endif
 }
 
 void App::sample() {

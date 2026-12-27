@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.18...4.0)
-project(ql_cad_runtime LANGUAGES CXX)
+project(ql_cad_runtime LANGUAGES C CXX)
 if(NOT MINGW)
   message(FATAL_ERROR "This optional runtime is for the MSYS2 UCRT64 package")
 endif()
@@ -10,7 +10,7 @@ endif()
 find_path(OCCT_INCLUDE Standard_Version.hxx PATH_SUFFIXES opencascade REQUIRED)
 file(STRINGS "${OCCT_INCLUDE}/Standard_Version.hxx" version REGEX "^#define OCC_VERSION_COMPLETE ")
 if(NOT version MATCHES "\"7\\.9\\.3\"")
-  message(FATAL_ERROR "This runtime requires OCCT 7.9.3. Found ${version}. Build without --tk-service or update both versions together.")
+  message(FATAL_ERROR "This runtime requires OCCT 7.9.3. Found ${version}. Build without --runtime or update both versions together.")
 endif()
 include(FetchContent)
 FetchContent_Declare(occt
@@ -35,3 +35,18 @@ foreach(package IN LISTS packages)
   target_sources(TKService PRIVATE ${sources})
   target_compile_definitions(TKService PRIVATE "__${package}_DLL")
 endforeach()
+
+# GdkPixbuf links TIFF even though the viewer only requests PNG and SVG.
+# Keep the matching ABI without pulling in optional image codecs such as JBIG.
+FetchContent_Declare(ql_tiff
+  URL https://download.osgeo.org/libtiff/tiff-4.7.2.tar.gz
+  URL_HASH SHA256=672bd7d10aee4606171afb864f3570b83340f6a33e2c186dc0512f7145ffdf6a)
+set(BUILD_SHARED_LIBS ON)
+foreach(feature tiff-static tiff-tools tiff-tests tiff-contrib tiff-docs tiff-install
+                jbig lerc webp libdeflate lzma jpeg zstd)
+  set(${feature} OFF CACHE BOOL "Disable unused TIFF features")
+endforeach()
+FetchContent_MakeAvailable(ql_tiff)
+set_target_properties(tiff PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+target_link_options(tiff PRIVATE -s)
+add_custom_target(portable DEPENDS TKService tiff)

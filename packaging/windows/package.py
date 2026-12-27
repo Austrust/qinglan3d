@@ -67,7 +67,7 @@ def imports(path):
                 yield dll
 
 
-def dependencies(prefix, stage, system32, tk_service=None):
+def dependencies(prefix, stage, system32, overrides):
     available = {p.name.lower(): p for p in (prefix / 'bin').glob('*.dll')}
     pending = list(stage.glob('*.exe')) + list(stage.rglob('*.dll'))
     seen = set()
@@ -81,12 +81,13 @@ def dependencies(prefix, stage, system32, tk_service=None):
                 if (system32 / dll).is_file():
                     continue
                 raise FileNotFoundError(f'{binary.name} requires {dll}, missing from {prefix / "bin"}')
-            source = tk_service if tk_service and dll == 'libtkservice.dll' else available[dll]
+            source = overrides.get(dll, available[dll])
             target = stage / available[dll].name
             copy(source, target)
             pending.append(target)
-    if tk_service and 'libtkservice.dll' not in seen:
-        raise ValueError('This build does not import libTKService.dll')
+    missing = overrides.keys() - seen
+    if missing:
+        raise ValueError(f'This build does not import {sorted(missing)}')
 
 
 def gtk(prefix, stage):
@@ -142,16 +143,16 @@ def occt(prefix, stage):
         shutil.copytree(resources / name, stage / destination / name)
 
 
-def notices(prefix, stage, tk_service=None):
+def notices(prefix, stage, overrides):
     for name in ('copyright', 'SW-NOTICES.txt'):
         copy(ROOT / 'packaging' / name, stage / name)
     licenses = Path('share/licenses')
     sources = ['MSYS2 UCRT64 packages', 'https://packages.msys2.org/packages/',
                'Source packages: https://mirror.msys2.org/mingw/sources/', '']
-    if tk_service:
-        with tk_service.open('rb') as stream:
+    for library in overrides.values():
+        with library.open('rb') as stream:
             digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-        sources.extend(['libTKService.dll is a local OCCT build replacing the MSYS2 binary.',
+        sources.extend([f'{library.name} is a local build replacing the MSYS2 binary.',
                         'Build configuration: packaging/cad-runtime/CMakeLists.txt in the Qinglan 3D source.',
                         f'SHA-256: {digest}', ''])
     manifest = stage / 'MSYS2.txt'
@@ -163,8 +164,10 @@ def notices(prefix, stage, tk_service=None):
         manifest.write_text('\n'.join(sources) + 'Package database unavailable. See share/licenses.\n',
                             encoding='utf-8')
         return
-    used = {'ucrt64/include/glm/glm.hpp'}
+    used = {'ucrt64/include/glm/glm.hpp', 'ucrt64/include/pugixml.hpp'}
     for file in stage.rglob('*'):
+        if not file.is_file():
+            continue
         relative = file.relative_to(stage).as_posix()
         used.add('ucrt64/' + ('bin/' if file.parent == stage else '') + relative.lower())
     for files in records:
@@ -205,8 +208,9 @@ def verify(stage, version, system32):
     print('Verified portable sample:', sample['parts'], 'parts,', sample['triangles'], 'triangles')
 
 
-def package(prefix, build, out, version, tk_service=None):
+def package(prefix, build, out, version, runtime=None):
     system32 = Path(os.environ['SystemRoot']) / 'System32'
+    overrides = {name.lower(): runtime / name for name in ('libTKService.dll', 'libtiff-6.dll')} if runtime else {}
     out.mkdir(parents=True, exist_ok=True)
     stem = f'qinglan3d-{version}-windows-x64'
     archive = out / (stem + '.zip')
@@ -217,8 +221,8 @@ def package(prefix, build, out, version, tk_service=None):
             copy(build / name, stage / name)
         gtk(prefix, stage)
         occt(prefix, stage)
-        dependencies(prefix, stage, system32, tk_service)
-        notices(prefix, stage, tk_service)
+        dependencies(prefix, stage, system32, overrides)
+        notices(prefix, stage, overrides)
         verify(stage, version, system32)
         product = Path(tmp) / archive.name
         with zipfile.ZipFile(product, 'w', zipfile.ZIP_DEFLATED) as output:
@@ -237,11 +241,11 @@ if __name__ == '__main__':
     cli.add_argument('--prefix', type=Path, required=True, help='Path to the MSYS2 ucrt64 directory')
     cli.add_argument('--build', type=Path, default=ROOT / 'build')
     cli.add_argument('--out', type=Path, default=ROOT / 'dist')
-    cli.add_argument('--tk-service', type=Path, help='Use a matching local OCCT libTKService.dll build')
+    cli.add_argument('--runtime', type=Path, help='Directory with the optional lean OCCT and TIFF DLLs')
     cli.add_argument('--version', help='Expected version, defaults to the CMake project version')
     args = cli.parse_args()
     cmake = (ROOT / 'CMakeLists.txt').read_text(encoding='utf-8')
     version = args.version or re.search(r'project\(qinglan3d VERSION ([0-9.]+)', cmake)[1]
     if not re.fullmatch(r'\d+\.\d+\.\d+', version):
         cli.error('Expected a numeric major.minor.patch version')
-    package(args.prefix.resolve(), args.build.resolve(), args.out.resolve(), version, args.tk_service)
+    package(args.prefix.resolve(), args.build.resolve(), args.out.resolve(), version, args.runtime)

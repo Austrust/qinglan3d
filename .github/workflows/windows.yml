@@ -57,14 +57,14 @@ jobs:
             -DCMAKE_EXE_LINKER_FLAGS=-s -DPython3_EXECUTABLE="$(cygpath -m "$PYTHON_EXE")"
           cmake --build build --target qinglan3d --parallel 4
           cmake -S packaging/cad-runtime -B runtime -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build runtime -j4
+          cmake --build runtime --target portable -j4
       - name: Check the portable build and create the ZIP
         shell: pwsh
         env:
           MSYS_ROOT: ${{ steps.msys2.outputs.msys2-location }}
           PYTHON_EXE: ${{ steps.python.outputs.python-path }}
         run: |
-          & $env:PYTHON_EXE packaging/windows/package.py --prefix "$env:MSYS_ROOT\ucrt64" --build build --out dist --tk-service runtime/libTKService.dll
+          & $env:PYTHON_EXE packaging/windows/package.py --prefix "$env:MSYS_ROOT\ucrt64" --build build --out dist --runtime runtime
       - uses: actions/upload-artifact@v6
         with:
           name: qinglan3d-windows-x64

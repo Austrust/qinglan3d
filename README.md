@@ -1,4 +1,4 @@
-# 轻览 3D · Linux 三维模型查看器
+# 轻览 3D · Windows、macOS 和 Linux 三维模型查看器
 
 用轻览 3D 打开 STEP、STL 和 SOLIDWORKS 零件及装配体，检查装配关系、测量孔位、查看剖面，或把单个零件导出为 STL。中文界面，模型在本机处理，安装后可以离线使用。
 
@@ -8,12 +8,32 @@
 
 ## 安装和试用
 
-以下说明适用于 0.2.1。用 `qinglan3d --version` 可查看当前版本。在安装包所在目录打开终端，按系统选择一组命令。首次安装可能需要联网下载运行库。若安装包附有 `SHA256SUMS`，可在安装前用 `sha256sum --check --ignore-missing SHA256SUMS` 核对文件。
+从 [0.3.0 发布页](https://github.com/Austrust/qinglan3d/releases/tag/v0.3.0) 下载适合自己系统的文件。Windows 和 macOS 包已带运行库，Linux 首次安装可能需要联网下载依赖。打开程序后，点击“查看示例装配”即可试用。
+
+### Windows 10 / 11 x64
+
+下载 `qinglan3d-0.3.0-windows-x64.zip`，右键选择“全部解压”，再双击文件夹里的 `qinglan3d.exe`。移动时保留整个文件夹，主程序需要旁边的读取器、DLL 和资源。要关联模型，右键点击文件，在“打开方式”中选择这个程序。
+
+便携版未做代码签名。建议使用 Windows 10 22H2 或更新的系统，显卡驱动需支持 OpenGL 3.3。中文显示使用系统字体，出现方框时请安装简体中文补充字体。
+
+### macOS 15 或更高版本 · Apple 芯片
+
+双击 `qinglan3d-0.3.0-macos-arm64.dmg`，将“轻览 3D”拖入“应用程序”，再从那里启动。此版本使用本地签名，未经 Apple 公证。如果系统拦截，核实下载来源与校验值后，可在“系统设置 → 隐私与安全性”中为此应用选择“仍要打开”。此包仅支持 Apple 芯片。
+
+### 核对下载
+
+发布页提供 `SHA256SUMS`。在下载目录运行相应命令，核对安装包对应一行的 SHA-256 值。
+
+| 系统 | 命令 |
+| --- | --- |
+| Windows PowerShell | `Get-FileHash .\qinglan3d-0.3.0-windows-x64.zip` |
+| macOS 终端 | `shasum -a 256 qinglan3d-0.3.0-macos-arm64.dmg` |
+| Linux 终端 | `sha256sum --check --ignore-missing SHA256SUMS` |
 
 ### Fedora 45 x86-64
 
 ```sh
-sudo dnf install --setopt=install_weak_deps=False ./qinglan3d-0.2.1-1.fc45.x86_64.rpm
+sudo dnf install --setopt=install_weak_deps=False ./qinglan3d-0.3.0-1.fc45.x86_64.rpm
 qinglan3d --sample
 ```
 
@@ -22,7 +42,7 @@ qinglan3d --sample
 ### Ubuntu 24.04 x86-64
 
 ```sh
-sudo apt install ./qinglan3d_0.2.1_amd64.deb
+sudo apt install ./qinglan3d_0.3.0_amd64.deb
 qinglan3d --sample
 ```
 
@@ -30,9 +50,9 @@ qinglan3d --sample
 
 ### 打开自己的模型
 
-从应用菜单启动“轻览 3D”，按 `Ctrl+O` 或拖入一个模型。也可以在文件管理器中右键点击模型，通过“打开方式”选择轻览 3D。每个窗口显示一个文件。打开大模型时，按 `Esc` 可以取消读取。
+按 `Ctrl+O` 或拖入一个模型。**Mac 上将文中的 `Ctrl` 换成 `Command`**，例如 `Command+O` 打开，`Command+Shift+S` 截图。每个窗口显示一个文件。打开大模型时，按 `Esc` 可以取消读取。
 
-图形窗口需要 OpenGL 3.3。远程桌面或显卡驱动有问题时，可试用 `qinglan3d --software --sample`。
+Linux 需要 OpenGL 3.3。远程桌面或显卡驱动有问题时，Linux 用户可以试用 `qinglan3d --software --sample` 来启用 Mesa 软件渲染。Mac 使用系统 OpenGL 3.2 Core。
 
 ## 用内置轴承座试一遍
 
@@ -100,7 +120,11 @@ SOLIDWORKS 装配缺少内嵌网格时，程序会尝试同目录下同名的 SL
 
 ## 缓存与命令行
 
-最近打开的 10 个路径与视图偏好保存在 `~/.config/qinglan3d/settings.ini`，预览几何缓存在 `~/.cache/qinglan3d/models/`。路径遵循 XDG 环境变量。最近记录菜单与右上角主菜单分别提供清空记录和清除缓存的操作。缓存总量目标为 512 MiB，单项超过 256 MiB 时不保留。SLDASM、OBJ 和 glTF 等可能依赖外部文件的格式每次重新读取。
+程序按 GLib 的用户目录保存数据。配置目录下的 `qinglan3d/settings.ini` 保存最近打开的 10 个路径和视图偏好。缓存目录下的 `qinglan3d/models/` 保存预览几何。Linux 和 macOS 通常使用 `~/.config` 与 `~/.cache`，可用 `XDG_CONFIG_HOME` 和 `XDG_CACHE_HOME` 指定位置。Windows 使用当前用户的本地应用数据目录和系统缓存目录，移动或删除便携包时这些数据会保留。
+
+最近记录菜单与右上角主菜单分别提供清空记录和清除缓存的操作。缓存总量目标为 512 MiB，单项超过 256 MiB 时不保留。SLDASM、OBJ 和 glTF 等可能依赖外部文件的格式每次重新读取。
+
+以下命令用 `qinglan3d` 代表主程序。macOS 可使用 `"/Applications/轻览 3D.app/Contents/MacOS/qinglan3d"`，Windows 在解压目录中使用 `./qinglan3d.exe`。Windows 版是图形程序，读取输出时可通过管道传给 PowerShell 的 `Out-String`。
 
 ```sh
 qinglan3d --inspect --sample                  # 输出 JSON 摘要，无需图形桌面
@@ -114,6 +138,45 @@ qinglan3d --trace --sample --snapshot view.png
 ## 从源码构建
 
 编译使用 C++17、GTK 3、OpenGL、Open CASCADE 及 Assimp。Python 用于测试和打包。在源码根目录中执行与系统对应的命令。
+
+### Windows · MSYS2 UCRT64
+
+安装原生 Windows Python 3.12 和 MSYS2，在 UCRT64 终端执行。将示例中的 `PY` 改为该 Python 的实际路径。完整依赖清单见 [Windows 构建流程](.github/workflows/windows.yml)。
+
+```bash
+pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,binutils,cmake,ninja,pkgconf,gtk3,libepoxy,librsvg,glm,libarchive,pugixml,assimp,opencascade,tbb,zlib}
+PY="$(cygpath -u "$(py.exe -3.12 -c 'import sys; print(sys.executable)' | tr -d '\r')")"
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXE_LINKER_FLAGS=-s \
+  -DPython3_EXECUTABLE="$(cygpath -m "$PY")"
+cmake --build build -j4
+cmake -S packaging/cad-runtime -B runtime -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build runtime --target portable -j4
+PATH="$PWD/runtime:$PATH" ctest --test-dir build --output-on-failure
+"$PY" -X utf8 packaging/windows/package.py --prefix "$(cygpath -m /ucrt64)" --runtime runtime
+```
+
+发布包使用与 MSYS2 对应的 OCCT 7.9.3 和 TIFF 4.7.2。`portable` 目标从已固定校验值的源码重建 `libTKService.dll` 和 `libtiff-6.dll`，去掉视频、VR 和多余的图像编码器。若系统库已升级，可跳过两条 `runtime` 构建命令，直接运行 `ctest --test-dir build --output-on-failure`，打包时省略 `--runtime runtime`，使用原版 DLL。分发前请复核依赖与许可。
+
+### macOS · Apple 芯片
+
+安装 Xcode 命令行工具及原生 Homebrew 后执行。下面的步骤与 [macOS 构建流程](.github/workflows/macos.yml) 使用同一套打包和验证脚本。
+
+```sh
+brew install cmake ninja pkgconf gtk+3 libepoxy librsvg glm opencascade tbb assimp pugixml libarchive
+prefix=$(brew --prefix)
+occt=$(brew --prefix opencascade)
+archive=$(brew --prefix libarchive)
+export PKG_CONFIG_PATH="$archive/lib/pkgconfig:$prefix/lib/pkgconfig"
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+  -DCMAKE_PREFIX_PATH="$occt;$archive;$prefix" -DCMAKE_BUILD_RPATH="$occt/lib;$archive/lib;$prefix/lib" \
+  -DCMAKE_EXE_LINKER_FLAGS=-Wl,-headerpad_max_install_names
+cmake --build build -j4
+ctest --test-dir build --output-on-failure
+python3 -B packaging/macos/package.py
+python3 -B packaging/macos/smoke.py --dmg dist/qinglan3d-*-macos-arm64.dmg
+python3 -B packaging/macos/smoke.py --app 'dist/轻览 3D.app'
+```
 
 ### Fedora 45
 
@@ -144,4 +207,6 @@ python3 packaging/package.py --format deb
 
 安装包、源码压缩包和 SHA-256 校验文件保存在 `dist/`。只生成源码包可用 `python3 packaging/package.py --format source`。测试解包版本时，保留两个可执行文件与资源目录的相对位置。Ubuntu 下可以把主包和缺少的运行库用 `dpkg-deb -x` 解至同一空目录，将 `packaging/run-local.sh` 复制到该目录下，与 `usr/` 同级，然后运行 `sh run-local.sh --sample`。
 
-自动测试包含示例装配两档精度分割、测量、视图、导入、缓存恢复和异常输入。可在图形桌面运行 `python3 tests/benchmark.py assets/QL-32.step` 复测首次打开和再次打开，每种默认 5 次。测试使用单独的缓存目录。第三方许可与格式资料见 `packaging/copyright` 和 `packaging/SW-NOTICES.txt`，安装后在 `/usr/share/doc/qinglan3d/` 查阅。
+自动测试包含示例装配两档精度分割、测量、视图、导入、缓存恢复和异常输入。可在图形桌面运行 `python3 tests/benchmark.py assets/QL-32.step` 复测重新读取和缓存打开，每种默认 5 次。每次启动新进程，测试使用单独的缓存目录。`--exe` 可指定解包后的程序。
+
+第三方许可与格式资料见 `packaging/copyright` 和 `packaging/SW-NOTICES.txt`。Linux 安装后可在 `/usr/share/doc/qinglan3d/` 查阅。Windows 包提供 `MSYS2.txt` 和 `share/licenses/`。Mac 用户可右击应用选择“显示包内容”，查看 `Contents/Resources/Licenses/THIRD-PARTY.txt` 及各组件的许可文件。

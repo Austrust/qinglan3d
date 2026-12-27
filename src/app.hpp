@@ -118,5 +118,6 @@ public:
 };
 #ifdef __APPLE__
 void listenForDocuments(App* app);
+void requestDisplay(GtkWidget* window);
 #endif
 } // namespace ql
