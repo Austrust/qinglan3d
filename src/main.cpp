@@ -137,14 +137,11 @@ int main(int argc,char** argv) try {
         if (destination.extension()!=".png") throw std::runtime_error("请使用 .png 扩展名。");
     }
     g_set_prgname("qinglan3d");g_set_application_name("轻览 3D");
-#ifdef __APPLE__
-    ql::listenForDocuments(nullptr);
-#endif
     if (!gtk_init_check(nullptr,nullptr)) throw std::runtime_error("无法连接图形桌面。可用 --inspect 在终端读取模型信息。");
     std::setlocale(LC_NUMERIC,"C");
     ql::App app(std::move(options));
 #ifdef __APPLE__
-    ql::listenForDocuments(&app);
+    app.listenForDocuments();
 #endif
     return app.run();
 } catch (const std::exception& e) {

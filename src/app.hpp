@@ -117,11 +117,11 @@ class App {
     void quit();
 public:
     explicit App(Options options):opt(std::move(options)){}
+#ifdef __APPLE__
     // OS document-open events arrive on the GTK thread, sometimes before run().
+    void listenForDocuments();
     void openFile(std::string path);
+#endif
     int run();
 };
-#ifdef __APPLE__
-void listenForDocuments(App* app);
-#endif
 } // namespace ql

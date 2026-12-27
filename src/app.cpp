@@ -17,12 +17,15 @@ GtkWidget* layer(GtkWidget* parent,GtkWidget* child,GtkAlign h=GTK_ALIGN_CENTER,
 }
 }
 
+#ifdef __APPLE__
 void App::openFile(std::string path) {
     if (path.empty() || !opt.snapshot.empty()) return;
+    if (opt.trace) std::cerr<<"open_document="<<(ready?"running":"launch")<<'\n';
     if (!ready) {opt.path=std::move(path);return;}
     gtk_window_present(GTK_WINDOW(window));
     load(std::move(path));
 }
+#endif
 
 int App::run() {
     prefs(false);

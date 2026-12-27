@@ -61,16 +61,16 @@ jobs:
 
       - name: Check the viewport and Finder open-document event
         run: |
-          if ! launchctl print "gui/$(id -u)" >/dev/null 2>&1; then
-            echo '::warning::No macOS desktop session. Snapshot and Finder tests were not run.'
-            echo '运行器没有图形会话，未验证视口截图和 Finder 打开模型。' >> "$GITHUB_STEP_SUMMARY"
-          elif python3 -B packaging/macos/smoke.py --app 'dist/轻览 3D.app'; then
-            python3 -B tests/benchmark.py --exe 'dist/轻览 3D.app/Contents/MacOS/qinglan3d' assets/QL-32.step
-            echo '通过视口截图及 Finder 打开中文路径模型的测试。' >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo '视口截图或 Finder 打开模型的测试未通过，请查看图形测试日志。' >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
+          launchctl print "gui/$(id -u)" >/dev/null
+          python3 -B packaging/macos/smoke.py --app 'dist/轻览 3D.app'
+          echo '已验证视口截图、中文路径文件启动和同窗口再次打开。' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Benchmark the bundled viewer
+        if: ${{ !cancelled() && hashFiles('build/示例 视图.png') != '' }}
+        run: |
+          sysctl -n machdep.cpu.brand_string
+          shasum -a 256 assets/QL-32.step
+          python3 -B tests/benchmark.py --exe 'dist/轻览 3D.app/Contents/MacOS/qinglan3d' assets/QL-32.step
 
       - uses: actions/upload-artifact@v6
         if: always() && hashFiles('build/示例 视图.png') != ''

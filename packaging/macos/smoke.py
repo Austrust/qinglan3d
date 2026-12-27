@@ -3,6 +3,8 @@ from argparse import ArgumentParser
 from pathlib import Path
 import json
 import os
+import re
+import signal
 import shutil
 import struct
 import subprocess
@@ -59,7 +61,7 @@ def inspect(dmg, work, env):
 def wait_frame(process, log, count):
     deadline = time.monotonic() + 40
     while process.poll() is None and time.monotonic() < deadline:
-        if log.read_text(errors='replace').count('first_frame_ms=') >= count:
+        if log.exists() and log.read_text(errors='replace').count('first_frame_ms=') >= count:
             return
         time.sleep(0.2)
     raise RuntimeError(f'No first frame for model {count} in the test window')
@@ -86,6 +88,8 @@ def gui(app, snapshot, work, env):
             wait_frame(process, log, 1)
             subprocess.run(['/usr/bin/open', '-a', app, model], check=True, timeout=15)
             wait_frame(process, log, 2)
+            if 'open_document=running' not in log.read_text(errors='replace'):
+                raise RuntimeError('Missing open-document event in the original process')
         finally:
             print(log.read_text(errors='replace'))
             process.terminate()
@@ -93,6 +97,33 @@ def gui(app, snapshot, work, env):
                 process.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 process.kill()
+
+    # Also launch via LaunchServices without passing a model on argv. Only
+    # AppKit's file event can supply the path on this first launch.
+    log = work / 'launch.log'
+    log.touch()
+    with subprocess.Popen(['/usr/bin/open', '-n', '-W', '--stderr', log,
+                           '--env', 'XDG_CONFIG_HOME=' + env['XDG_CONFIG_HOME'], '-a', app, model,
+                           '--args', '--trace', '--no-cache'], cwd=work, env=env) as launcher:
+        try:
+            wait_frame(launcher, log, 1)
+            report = log.read_text(errors='replace')
+            if 'open_document=' not in report or 'format=STEP' not in report:
+                raise RuntimeError('Missing initial open-document event')
+        finally:
+            report = log.read_text(errors='replace')
+            print(report)
+            # The launcher is a separate process. Stop only the viewer which
+            # reported its PID in this run's private trace.
+            match = re.search(r'^viewer_pid=(\d+)$', report, re.M)
+            if match and launcher.poll() is None:
+                pid = int(match[1])
+                command = subprocess.run(['/bin/ps', '-p', str(pid), '-o', 'command='],
+                                         capture_output=True, text=True, timeout=5)
+                if command.stdout.strip().startswith(str(exe) + ' '):
+                    os.kill(pid, signal.SIGTERM)
+            if launcher.poll() is None:
+                launcher.terminate()
 
 
 if __name__ == '__main__':

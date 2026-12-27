@@ -231,10 +231,6 @@ void App::accept(std::shared_ptr<Document> incoming) {
     if (!doc->triangleCount) view.style=Style::Edges;
     populate();updateUnits(doc->scene.unit.empty()?-1:0);sync();
     gtk_widget_grab_focus(gl);redraw();
-#ifdef __APPLE__
-    if (opt.trace) std::cerr<<"viewport_mapped="<<gtk_widget_get_mapped(gl)<<" dimensions="
-                            <<gtk_widget_get_allocated_width(gl)<<'x'<<gtk_widget_get_allocated_height(gl)<<'\n';
-#endif
 }
 
 void App::sample() {
