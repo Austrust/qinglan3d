@@ -1,6 +1,8 @@
 #include "app.hpp"
 #import <Cocoa/Cocoa.h>
-#include <gdk/gdkquartz.h>
+extern "C" {
+#include <gdk/quartz/gdkquartz-cocoa-access.h>
+}
 
 // GTK runs the Cocoa event loop and owns NSApp's delegate. Handle only the
 // Finder's Open Documents event, including one delivered during GTK startup.

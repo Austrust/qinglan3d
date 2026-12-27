@@ -86,9 +86,6 @@ void App::connectCanvas() {
         }
     });
     g_signal_connect(gl,"render",G_CALLBACK(+[](GtkGLArea*,GdkGLContext*,App* a)->gboolean{
-#ifdef __APPLE__
-        if (a->opt.trace) std::cerr<<"render model="<<bool(a->doc)<<'\n';
-#endif
         a->render();return TRUE;
     }),this);
     g_signal_connect(gl,"size-allocate",G_CALLBACK(+[](GtkWidget*,GtkAllocation* allocation,App* a){
@@ -325,6 +322,9 @@ void App::key(GdkEventKey* event,bool& used) {
 
 void App::render() {
     if (!ready || failed) return;
+#ifdef __APPLE__
+    if (opt.trace && (!doc || firstFrame)) std::cerr<<"render model="<<bool(doc)<<'\n';
+#endif
     try {
         view.resize(gtk_widget_get_allocated_width(gl),gtk_widget_get_allocated_height(gl));
         if (fitNext && doc) { view.fit();fitNext=false;gtk_widget_queue_draw(hud); }
