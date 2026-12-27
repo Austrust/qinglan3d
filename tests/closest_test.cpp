@@ -10,7 +10,13 @@ using Points = std::vector<D>;
 using ql::closestPair;
 
 void near(D p, D expected, double tolerance=1e-12) {
-    for (int i=0;i<3;++i) assert(std::abs(p[i]-expected[i])<=tolerance);
+    for (int i=0;i<3;++i) {
+        if (!(std::abs(p[i]-expected[i])<=tolerance)) {
+            std::cerr.precision(17);
+            std::cerr<<"Coordinate "<<i<<" is "<<p[i]<<", expected "<<expected[i]<<" within "<<tolerance<<'\n';
+            assert(false);
+        }
+    }
 }
 
 // For a unique minimum, check both witnesses in both argument orders.

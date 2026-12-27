@@ -208,6 +208,9 @@ void App::load(std::string path,bool refresh) {
 }
 
 void App::accept(std::shared_ptr<Document> incoming) {
+#ifdef __APPLE__
+    if (opt.trace) std::cerr<<"model_ready\n";
+#endif
     doc=std::move(incoming);history.clear();
     renderer.dirty=true;fitNext=firstFrame=true;
     dragButton=0;dragging=rotating=false;

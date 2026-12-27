@@ -30,6 +30,12 @@
 void ql::listenForDocuments(App* app) {
     @autoreleasepool {
         static QLDocumentHandler* handler = [QLDocumentHandler new];
+        // Direct launches from a terminal also need a foreground application
+        // for AppKit to dispatch window events and draw the first frame.
+        if (app) {
+            [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+            [NSApp activate];
+        }
         [handler attach:app];
         [[NSAppleEventManager sharedAppleEventManager] setEventHandler:handler
             andSelector:@selector(open:reply:) forEventClass:kCoreEventClass andEventID:kAEOpenDocuments];

@@ -27,10 +27,16 @@ void App::openFile(std::string path) {
 int App::run() {
     prefs(false);
     build();
+#ifdef __APPLE__
+    if (opt.trace) std::cerr<<"window_created\n";
+#endif
     gtk_widget_show_all(gtk_bin_get_child(GTK_BIN(window)));
     ready = true;
     sync();
     gtk_widget_show(window);
+#ifdef __APPLE__
+    if (opt.trace) std::cerr<<"window_shown\n";
+#endif
     gtk_widget_grab_focus(gl);
     if (!opt.path.empty()) load(opt.path,opt.refresh);
     gtk_main();

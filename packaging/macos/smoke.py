@@ -12,8 +12,22 @@ import time
 
 def run_viewer(args, work, env):
     # GTK opens modules at runtime that are invisible to otool's static checks.
-    result = subprocess.run(args, cwd=work, env=dict(env, DYLD_PRINT_LIBRARIES='1'),
-                            capture_output=True, text=True, timeout=60)
+    with subprocess.Popen(args, cwd=work, env=dict(env, DYLD_PRINT_LIBRARIES='1'),
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc:
+        try:
+            stdout, stderr = proc.communicate(timeout=40)
+        except subprocess.TimeoutExpired:
+            try:
+                report = work / 'sample.txt'
+                subprocess.run(['/usr/bin/sample', str(proc.pid), '1', '-file', report], timeout=10)
+                if report.exists():
+                    print(report.read_text(errors='replace').split('Binary Images:')[0][:6000])
+            finally:
+                proc.kill()
+                _, log = proc.communicate()
+                print('\n'.join(line for line in log.splitlines() if not line.startswith('dyld['))[-4000:])
+            raise
+        result = subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
     for line in result.stderr.splitlines():
         if line.startswith('dyld[') and ('/opt/homebrew/' in line or '/usr/local/' in line):
             raise RuntimeError(f'Loaded a library outside the app: {line}')

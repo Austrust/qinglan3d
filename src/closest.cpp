@@ -1,6 +1,7 @@
 #include "closest.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <limits>
 
@@ -209,6 +210,28 @@ void search(const Tree& a, size_t i, const Tree& b, size_t j, Minimum& best) {
 
 ClosestPair closestPair(const std::vector<D>& a, const std::vector<D>& b, int strideA, int strideB) {
     Minimum best;
+    // Apple Silicon long double has the exponent range of double. The face
+    // test squares a triple product, so extreme units can overflow or underflow
+    // even when every coordinate is finite. Scale both sets by the same exact
+    // power of two and restore the witness points in the original units.
+    if constexpr (std::numeric_limits<Real>::max_exponent <= 1024) {
+        double largest=0;
+        for (auto points:{&a,&b}) for (const D& p:*points)
+            largest=std::max({largest,std::abs(p.x),std::abs(p.y),std::abs(p.z)});
+        if (largest>0 && (largest<0x1p-120 || largest>0x1p120)) {
+            const int exponent=std::ilogb(largest);
+            auto scale=[](D p,int shift) {
+                for (int i=0;i<3;++i) p[i]=std::scalbn(p[i],shift);
+                return p;
+            };
+            auto normalized=[&](std::vector<D> points) {
+                for (D& p:points) p=scale(p,-exponent);
+                return points;
+            };
+            search(Tree(normalized(a),strideA),0,Tree(normalized(b),strideB),0,best);
+            return {scale(best.pair.a,exponent),scale(best.pair.b,exponent)};
+        }
+    }
     search(Tree(a,strideA),0,Tree(b,strideB),0,best);
     return best.pair;
 }
