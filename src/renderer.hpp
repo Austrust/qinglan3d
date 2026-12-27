@@ -28,7 +28,7 @@ class Renderer {
     void releaseBuffer();
 public:
 #ifdef __APPLE__
-    // GDK Quartz creates an NSOpenGLProfileVersion3_2Core context.
+    // The Quartz canvas requests NSOpenGLProfileVersion3_2Core.
     static constexpr int requiredGL = 32;
 #else
     static constexpr int requiredGL = 33;

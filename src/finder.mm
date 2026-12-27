@@ -1,8 +1,5 @@
 #include "app.hpp"
 #import <Cocoa/Cocoa.h>
-extern "C" {
-#include <gdk/quartz/gdkquartz-cocoa-access.h>
-}
 
 // GTK runs the Cocoa event loop and owns NSApp's delegate. Handle only the
 // Finder's Open Documents event, including one delivered during GTK startup.
@@ -43,25 +40,4 @@ void ql::listenForDocuments(App* app) {
         [[NSAppleEventManager sharedAppleEventManager] setEventHandler:handler
             andSelector:@selector(open:reply:) forEventClass:kCoreEventClass andEventID:kAEOpenDocuments];
     }
-}
-
-void ql::requestDisplay(GtkWidget* window) {
-    // Quartz may stop delivering display-link ticks on a virtual screen. Ask
-    // AppKit to update the backing layer once after GTK has laid out the UI.
-    // Coalesce pointer motion, and let the window own the lifetime of the idle.
-    if (!gtk_widget_get_mapped(window) || g_object_get_data(G_OBJECT(window),"ql-display")) return;
-    g_object_set_data(G_OBJECT(window),"ql-display",GINT_TO_POINTER(1));
-    g_idle_add_full(G_PRIORITY_DEFAULT_IDLE,+[](gpointer data)->gboolean {
-        @autoreleasepool {
-            auto* widget=GTK_WIDGET(data);
-            if (gtk_widget_get_mapped(widget)) {
-                gtk_container_check_resize(GTK_CONTAINER(widget));
-                NSView* view=gdk_quartz_window_get_nsview(gtk_widget_get_window(widget));
-                [view setNeedsDisplay:YES];
-                [view displayIfNeeded];
-            }
-            g_object_set_data(G_OBJECT(widget),"ql-display",nullptr);
-        }
-        return G_SOURCE_REMOVE;
-    },g_object_ref(window),g_object_unref);
 }

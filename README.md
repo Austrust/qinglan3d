@@ -120,7 +120,7 @@ SOLIDWORKS 装配缺少内嵌网格时，程序会尝试同目录下同名的 SL
 
 ## 缓存与命令行
 
-程序按 GLib 的用户目录保存数据。配置目录下的 `qinglan3d/settings.ini` 保存最近打开的 10 个路径和视图偏好。缓存目录下的 `qinglan3d/models/` 保存预览几何。Linux 和 macOS 通常使用 `~/.config` 与 `~/.cache`，可用 `XDG_CONFIG_HOME` 和 `XDG_CACHE_HOME` 指定位置。Windows 使用当前用户的本地应用数据目录和系统缓存目录，移动或删除便携包时这些数据会保留。
+配置目录下的 `qinglan3d/settings.ini` 保存最近打开的 10 个路径和视图偏好。缓存目录下的 `qinglan3d/models/` 保存预览几何。Linux 和 macOS 默认使用 `~/.config` 与 `~/.cache`。Windows 默认使用 `%LOCALAPPDATA%` 和当前用户的 Internet 缓存目录，移动或删除便携包时这些数据会保留。三个系统都可用 `XDG_CONFIG_HOME` 和 `XDG_CACHE_HOME` 指定其他位置。
 
 最近记录菜单与右上角主菜单分别提供清空记录和清除缓存的操作。缓存总量目标为 512 MiB，单项超过 256 MiB 时不保留。SLDASM、OBJ 和 glTF 等可能依赖外部文件的格式每次重新读取。
 
@@ -141,7 +141,7 @@ qinglan3d --trace --sample --snapshot view.png
 
 ### Windows · MSYS2 UCRT64
 
-安装原生 Windows Python 3.12 和 MSYS2，在 UCRT64 终端执行。将示例中的 `PY` 改为该 Python 的实际路径。完整依赖清单见 [Windows 构建流程](.github/workflows/windows.yml)。
+安装 Windows 版 Python 3.12（含 `py.exe` 启动器）和 MSYS2，在 UCRT64 终端执行。命令会自动获取 Python 路径。完整依赖清单见 [Windows 构建流程](.github/workflows/windows.yml)。
 
 ```bash
 pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,binutils,cmake,ninja,pkgconf,gtk3,libepoxy,librsvg,glm,libarchive,pugixml,assimp,opencascade,tbb,zlib}

@@ -68,6 +68,9 @@ void App::connectWindow() {
 void App::connectCanvas() {
     gtk_widget_add_events(hud,GDK_BUTTON_PRESS_MASK|GDK_BUTTON_RELEASE_MASK|GDK_POINTER_MOTION_MASK|GDK_LEAVE_NOTIFY_MASK|
                            GDK_SCROLL_MASK|GDK_SMOOTH_SCROLL_MASK);
+#ifdef __APPLE__
+    connectQuartz();
+#else
     on(gl,"unrealize",[this]{
         gtk_gl_area_make_current(GTK_GL_AREA(gl));
         if (!gtk_gl_area_get_error(GTK_GL_AREA(gl))) renderer.release();
@@ -88,6 +91,7 @@ void App::connectCanvas() {
     g_signal_connect(gl,"render",G_CALLBACK(+[](GtkGLArea*,GdkGLContext*,App* a)->gboolean{
         a->render();return TRUE;
     }),this);
+#endif
     g_signal_connect(gl,"size-allocate",G_CALLBACK(+[](GtkWidget*,GtkAllocation* allocation,App* a){
         a->view.resize(allocation->width,allocation->height);a->redraw();
     }),this);
@@ -322,9 +326,6 @@ void App::key(GdkEventKey* event,bool& used) {
 
 void App::render() {
     if (!ready || failed) return;
-#ifdef __APPLE__
-    if (opt.trace && (!doc || firstFrame)) std::cerr<<"render model="<<bool(doc)<<'\n';
-#endif
     try {
         view.resize(gtk_widget_get_allocated_width(gl),gtk_widget_get_allocated_height(gl));
         if (fitNext && doc) { view.fit();fitNext=false;gtk_widget_queue_draw(hud); }
@@ -343,11 +344,15 @@ void App::render() {
         }
         if (pendingSave && doc) capture();
     } catch (const std::exception& ex) {
+#ifdef __APPLE__
+        renderError(ex.what());
+#else
         failed=true;
         std::cerr<<ex.what()<<'\n';
         auto* e=g_error_new_literal(g_quark_from_static_string("qinglan3d-render-error"),1,ex.what());
         gtk_gl_area_set_error(GTK_GL_AREA(gl),e);g_error_free(e);
         if (!opt.snapshot.empty()) message("绘制失败",ex.what(),true);
+#endif
     }
 }
 

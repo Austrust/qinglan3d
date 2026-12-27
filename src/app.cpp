@@ -183,14 +183,19 @@ void App::buildRibbon(Widget root) {
 
 void App::buildViewport(Widget body) {
     overlay=add(body,gtk_overlay_new(),true);
+#ifdef __APPLE__
+    gl=gtk_drawing_area_new();
+    gtk_widget_set_has_window(gl,FALSE);
+#else
     gl=gtk_gl_area_new();
     gtk_gl_area_set_use_es(GTK_GL_AREA(gl),FALSE);
     gtk_gl_area_set_required_version(GTK_GL_AREA(gl),Renderer::requiredGL/10,Renderer::requiredGL%10);
-#if defined(_WIN32) || defined(__APPLE__)
+#ifdef _WIN32
     // Ask GTK for RGBA8 to match the multisample resolve target on strict drivers.
     gtk_gl_area_set_has_alpha(GTK_GL_AREA(gl),TRUE);
 #endif
     gtk_gl_area_set_auto_render(GTK_GL_AREA(gl),FALSE);
+#endif
     gtk_widget_set_can_focus(gl,TRUE);
     gtk_container_add(GTK_CONTAINER(overlay),gl);
     hud=layer(overlay,gtk_drawing_area_new(),GTK_ALIGN_FILL,GTK_ALIGN_FILL);
@@ -397,9 +402,11 @@ void App::redraw(bool keepHover) {
         view.hover={};
     }
     if (!ready) return;
-    gtk_gl_area_queue_render(GTK_GL_AREA(gl));gtk_widget_queue_draw(hud);
 #ifdef __APPLE__
-    requestDisplay(window);
+    queueQuartz();
+#else
+    gtk_gl_area_queue_render(GTK_GL_AREA(gl));
 #endif
+    gtk_widget_queue_draw(hud);
 }
 } // namespace ql

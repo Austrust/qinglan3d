@@ -63,6 +63,11 @@ class App {
     void connectCanvas();
     void connectWindow();
     void redraw(bool keepHover=false);
+#ifdef __APPLE__
+    void connectQuartz();
+    void queueQuartz();
+    void renderError(const char* reason);
+#endif
     void queueHover(glm::vec2 p,bool shift);
     bool selectingFace() const;
     void setMeasure(Measure next);
@@ -118,6 +123,5 @@ public:
 };
 #ifdef __APPLE__
 void listenForDocuments(App* app);
-void requestDisplay(GtkWidget* window);
 #endif
 } // namespace ql
