@@ -1,0 +1,12 @@
+#pragma once
+
+#include "io.hpp"
+#include <gio/gio.h>
+
+namespace ql {
+std::string binDir();
+std::string asset(const std::string& file);
+std::string utf8(const std::string& s);
+Document loadDocument(const std::string& path, bool fine, bool refresh, GCancellable* cancel);
+void clearCache();
+} // namespace ql

@@ -1,0 +1,46 @@
+Qinglan 3D / 轻览 3D
+
+This package contains the viewer, its reader, an original demonstration model,
+and application resources. No third-party CAD models are redistributed.
+See SW-NOTICES.txt for SOLIDWORKS format references and trademarks.
+
+LicenseRef-Qinglan3D denotes the original application and demonstration
+assets. No separate open-source license has been specified for these files.
+Third-party library licenses apply to their respective components.
+
+This product uses Open CASCADE Technology (OCCT), distributed under the
+GNU Lesser General Public License version 2.1 with the OCCT exception.
+The application dynamically links to the system's shared libraries, which
+can be replaced with ABI-compatible versions. Their copyright notices,
+license terms and source details are in the corresponding distribution
+packages, including libocct-data-exchange-7.6t64, libassimp5, libpugixml1v5,
+libtbb12, libarchive13t64, libglu1-mesa, libgtk-3-0t64, librsvg2-2, libepoxy0
+and zlib1g on Ubuntu.
+See /usr/share/doc/<package>/copyright and /usr/share/common-licenses/LGPL-2.1
+on Ubuntu. Their source packages are available with apt source.
+
+On Fedora, see the opencascade-* packages, assimp, pugixml, tbb, libarchive,
+mesa-libGLU, gtk3, librsvg2, libepoxy and zlib-ng-compat. Use rpm -qL <package>
+for license files and dnf download --source <package> for source RPMs.
+
+The GLM headers used in this build carry the following notice:
+
+Copyright (c) 2005-2015 G-Truc Creation <https://www.g-truc.net>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="model/step">
+    <comment>STEP model</comment><comment xml:lang="zh_CN">STEP 三维模型</comment>
+    <glob pattern="*.stp"/><glob pattern="*.step"/>
+  </mime-type>
+  <mime-type type="model/step+zip">
+    <comment>Compressed STEP model</comment><comment xml:lang="zh_CN">压缩 STEP 模型</comment>
+    <glob pattern="*.stpz"/><glob pattern="*.stepz"/>
+  </mime-type>
+  <mime-type type="application/x-solidworks-part">
+    <comment>SOLIDWORKS part</comment><comment xml:lang="zh_CN">SOLIDWORKS 零件</comment>
+    <glob pattern="*.sldprt"/>
+  </mime-type>
+  <mime-type type="application/x-solidworks-assembly">
+    <comment>SOLIDWORKS assembly</comment><comment xml:lang="zh_CN">SOLIDWORKS 装配体</comment>
+    <glob pattern="*.sldasm"/>
+  </mime-type>
+  <mime-type type="application/x-brep">
+    <comment>Open CASCADE shape</comment><comment xml:lang="zh_CN">BREP 形状</comment>
+    <glob pattern="*.brep"/><glob pattern="*.brp"/>
+  </mime-type>
+  <mime-type type="application/x-extension-fcstd">
+    <comment>FreeCAD document</comment><comment xml:lang="zh_CN">FreeCAD 文档</comment>
+    <glob pattern="*.fcstd"/>
+  </mime-type>
+  <mime-type type="model/ply">
+    <comment>PLY mesh</comment><comment xml:lang="zh_CN">PLY 网格</comment><glob pattern="*.ply"/>
+  </mime-type>
+  <mime-type type="model/vnd.collada+xml">
+    <comment>COLLADA model</comment><glob pattern="*.dae"/>
+  </mime-type>
+  <mime-type type="model/x3d+xml">
+    <comment>X3D model</comment><glob pattern="*.x3d"/>
+  </mime-type>
+  <mime-type type="model/obj+off">
+    <comment>OFF mesh</comment><glob pattern="*.off"/>
+  </mime-type>
+  <mime-type type="application/x-fbx">
+    <comment>FBX model</comment><glob pattern="*.fbx"/>
+  </mime-type>
+</mime-info>

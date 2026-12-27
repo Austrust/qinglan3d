@@ -1,0 +1,79 @@
+window.ql, .ql box, .ql label, .ql button, .ql treeview, .ql entry {
+  font-family: "Inter", "Ubuntu", "Noto Sans CJK SC", "WenQuanYi Zen Hei", "Droid Sans Fallback", sans-serif;
+  font-size: 14px;
+  color: #22384a;
+}
+window.ql { background: #f4f7f9; }
+.ql .top, .ql .side, .ql .footer { background: #ffffff; }
+.ql .top { padding: 10px 14px; border-bottom: 1px solid #dbe3e8; }
+.ql .brand { font-size: 18px; font-weight: 700; color: #16364a; margin-right: 8px; }
+.ql .brand3 { color: #04877e; }
+.ql button {
+  min-width: 0; min-height: 0; border-radius: 7px; padding: 8px 10px;
+  background-image: none; background-color: transparent; border: 1px solid transparent;
+  box-shadow: none; text-shadow: none; -gtk-icon-shadow: none;
+}
+.ql button:hover { background: #edf3f6; border-color: #e4ebef; }
+.ql button:active { background: #dee9ee; }
+.ql button:checked { background: #dcf4f0; border-color: #bae7df; }
+.ql button:checked label { color: #076d68; font-weight: bold; }
+.ql button:disabled { opacity: .44; }
+.ql button:focus { outline: 1px solid alpha(#008d82,.55); outline-offset: -3px; }
+.ql button.solid { background: #087f78; color: #fff; padding-left: 16px; padding-right: 16px; }
+.ql button.solid:hover { background: #026f6b; }
+.ql button.solid label { color: #fff; font-weight: bold; }
+.ql button.outline { background: white; border-color: #dae3e8; }
+.ql button.outline:hover { background: #f6fcfb; border-color: #9bcec7; }
+.ql button.warn { background: #fff1df; border-color: #fbce9f; }
+.ql button.warn label { color: #914512; }
+.ql button.sm { padding: 5px 8px; }
+.ql button.sm label { font-size: 13px; }
+.ql .sep { background: #e2e8ec; min-width: 1px; margin: 5px 7px; }
+.ql .side { border-right: 1px solid #d8e2e9; }
+.ql .file { padding: 16px 16px 12px; border-bottom: 1px solid #e7edf1; }
+.ql .subtle { color: #617689; font-size: 12px; }
+.ql .strong { color: #183548; font-weight: 700; }
+.ql .heading { font-size: 15px; font-weight: bold; color: #142f43; }
+.ql .count { background: #edf3f7; border-radius: 8px; color: #526b7c; font-weight: bold; padding: 2px 7px; font-size: 12px; }
+.ql .filter { padding: 13px 14px 8px; }
+.ql entry { min-height: 32px; background: #f5f8fa; color: #22384a; border: 1px solid #e2e9ee; border-radius: 6px; box-shadow: none; }
+.ql entry:focus { background: white; border-color: #168d83; }
+.ql entry image { color: #718394; }
+.ql treeview.view { background: white; color: #354b5d; -GtkTreeView-vertical-separator: 8; -GtkTreeView-horizontal-separator: 3; -GtkTreeView-expander-size: 12; font-size: 13px; }
+.ql treeview.view:hover { background: #f2f6f8; }
+.ql treeview.view:selected { background: #dcf4f0; color: #006963; }
+.ql treeview.view expander { color: #698194; }
+.ql .partactions { background: #fff; border-top: 1px solid #e7edf1; padding: 9px 5px; }
+.ql .props { background: #f9fbfc; border-top: 1px solid #dbe4eb; padding: 13px 17px 15px; }
+.ql .props label.num { font-size: 14px; font-weight: 600; font-feature-settings: "tnum"; }
+.ql .props label.xaxis { color: #cf4054; font-weight: bold; }
+.ql .props label.yaxis { color: #138660; font-weight: bold; }
+.ql .props label.zaxis { color: #2c66c5; font-weight: bold; }
+.ql .footer { border-top: 1px solid #dbe3e8; padding: 6px 15px; min-height: 20px; }
+.ql .footer label { font-size: 12px; color: #617486; }
+.ql .footer .ok { color: #087f78; font-weight: 600; }
+.ql .footer .note { color: #99590e; }
+.ql .ribbon { background: #f9fcfc; padding: 8px 16px; border-bottom: 1px solid #dae6ea; }
+.ql .ribbon label { font-size: 13px; }
+.ql .ribbon .result { font-size: 15px; color: #047e76; font-weight: bold; }
+.ql .ribbon scale { padding: 6px 10px; }
+.ql .ribbon scale trough { background: #d5e1e7; min-height: 5px; border: none; border-radius: 4px; }
+.ql .ribbon scale highlight { background: #148f86; min-height: 5px; border: none; border-radius: 4px; }
+.ql .ribbon scale slider { background: #fff; border: 2px solid #087f78; min-height: 12px; min-width: 12px; margin: -6px; }
+.ql .ribbon spinbutton { background: white; color: #204259; border: 1px solid #d6e2e7; border-radius: 6px; }
+.ql .ribbon spinbutton entry { font-size: 13px; border: none; padding: 0 6px; min-height: 28px; }
+.ql .ribbon spinbutton button { background: #f5fafb; padding: 4px; }
+.ql .floating { background: alpha(white,.97); padding: 4px; border-radius: 11px; border: 1px solid #dce5ea; box-shadow: 0 3px 10px alpha(#284257,.10); }
+.ql .floating button { padding: 6px 8px; }
+.ql .floating button label { font-size: 13px; }
+.ql .glass { background: alpha(white,.94); padding: 18px 26px; border-radius: 12px; border: 1px solid #dce6eb; box-shadow: 0 4px 28px alpha(#18374a,.09); }
+.ql .toast { background: #17394b; border-radius: 9px; padding: 10px 18px; }
+.ql .toast label { color: white; font-size: 13px; }
+.ql .welcome { background: alpha(#f4f8fa,.99); }
+.ql .welcome .title { font-size: 25px; font-weight: 700; color: #163448; }
+.ql .welcome .hint { color: #667e90; font-size: 14px; }
+.ql .welcome button { padding: 11px 21px; }
+.ql .dropzone { background: alpha(#c9faf0,.8); border: 2px dashed #018577; border-radius: 18px; }
+.ql .dropzone label { color: #04594f; font-size: 21px; font-weight: bold; }
+.ql .notice { background: #fff5df; padding: 5px 14px; border-bottom: 1px solid #f2ddb3; }
+.ql .notice label { color: #87510f; font-size: 13px; }

@@ -1,0 +1,28 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=轻览 3D
+GenericName=3D Model Viewer
+GenericName[zh_CN]=三维模型查看器
+Comment=Inspect local CAD models and assemblies
+Comment[zh_CN]=查看、剖切、测量三维模型和装配体
+TryExec=qinglan3d
+Exec=qinglan3d -- %f
+Icon=qinglan3d
+Terminal=false
+Categories=Graphics;3DGraphics;Viewer;Engineering;
+Keywords=CAD;STEP;STL;SLDPRT;SLDASM;SOLIDWORKS;IGES;3MF;Qinglan;
+StartupNotify=false
+StartupWMClass=Qinglan3d
+MimeType=model/step;application/step;model/step+zip;model/iges;model/stl;application/sla;model/obj;model/gltf+json;model/gltf-binary;model/3mf;application/x-brep;application/x-extension-fcstd;application/x-solidworks-part;application/x-solidworks-assembly;model/ply;model/vnd.collada+xml;model/x3d+xml;model/obj+off;application/x-fbx;image/x-3ds;image/vnd.dxf;
+Actions=Sample;Software;
+
+[Desktop Action Sample]
+Name=Open Sample Assembly
+Name[zh_CN]=查看示例装配
+Exec=qinglan3d --sample
+
+[Desktop Action Software]
+Name=Use Software Rendering
+Name[zh_CN]=使用软件渲染
+Exec=qinglan3d --software

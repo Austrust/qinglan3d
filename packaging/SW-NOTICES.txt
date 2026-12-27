@@ -1,0 +1,27 @@
+SOLIDWORKS display data reader
+
+This reader was independently implemented in C++ for Qinglan3D. It uses saved
+visualization data. It does not include the SOLIDWORKS SDK, a modeling kernel,
+third-party parser source code, sample CAD data, or any sldkit binary.
+SOLIDWORKS is a trademark of Dassault Systèmes SolidWorks Corporation.
+
+Public sources of file-format information
+
+* monozukuri-ai, sldkit, “Saved display meshes”. Display stream structure,
+  assembly instance records and FaceTessellations directory layout.
+  https://github.com/monozukuri-ai/sldkit/blob/main/docs/display-mesh.md
+* XRTC5, sldprt-export. Named compressed blocks, strip descriptors and XML
+  component reference fields. The reference project is MIT licensed.
+  https://github.com/XRTC5/sldprt-export/tree/main/src/sldprt
+* The cadmpeg project, SLDPRT format documentation, referenced by the above
+  projects. Format facts only. Documentation license CC BY 4.0.
+  https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/sldprt.md
+   https://creativecommons.org/licenses/by/4.0/
+* OpenAEC Foundation, SOLIDWORKS container format. Compound document streams
+  and ZLB block framing.
+  https://github.com/OpenAEC-Foundation/solidworks-dll/blob/main/docs/FORMAT.md
+
+This implementation uses zlib and pugixml. Their distribution notices apply
+separately. The reader does not provide editable SOLIDWORKS features or
+exact analytic surfaces. Display colors and saved configurations can differ
+from those selected in the authoring application.
