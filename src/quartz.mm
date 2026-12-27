@@ -1,5 +1,9 @@
 #include "app.hpp"
 #import <Cocoa/Cocoa.h>
+#import <QuartzCore/CALayer.h>
+extern "C" {
+#include <gdk/quartz/gdkquartz-cocoa-access.h>
+}
 #include <iostream>
 #include <stdexcept>
 
@@ -13,6 +17,11 @@ struct Canvas {
     GLuint target = 0, color = 0;
     cairo_surface_t* image = nullptr;
     bool dirty = true;
+    guint pending = 0;
+
+    void cancelRefresh() {
+        if (pending) {g_source_remove(pending);pending=0;}
+    }
 
     void begin(int width,int height) {
         if (!context) {
@@ -64,6 +73,7 @@ struct Canvas {
     }
 
     void release(Renderer& renderer) {
+        cancelRefresh();
         if (context) {
             [context makeCurrentContext];
             renderer.release();
@@ -88,6 +98,7 @@ void App::connectQuartz() {
     auto draw=+[](GtkWidget* widget,cairo_t* cr,App* app)->gboolean {
         if (!app->ready || app->failed) return FALSE;
         auto* frame=canvas(widget);
+        frame->cancelRefresh();
         const int scale=gtk_widget_get_scale_factor(widget);
         if (frame->dirty) {
             @autoreleasepool {
@@ -109,8 +120,28 @@ void App::connectQuartz() {
 }
 
 void App::queueQuartz() {
-    canvas(gl)->dirty=true;
+    auto* frame=canvas(gl);
+    frame->dirty=true;
     gtk_widget_queue_draw(gl);
+    // A virtual display can stop delivering display-link callbacks after a
+    // frame. Only wake the window if GTK has not painted within two refreshes.
+    if (failed || frame->pending || !gtk_widget_get_mapped(gl)) return;
+    frame->pending=g_timeout_add(40,+[](gpointer data)->gboolean {
+        auto* app=static_cast<App*>(data);
+        auto* frame=canvas(app->gl);
+        if (app->ready && frame->dirty && gtk_widget_get_mapped(app->gl)) {
+            @autoreleasepool {
+                gtk_container_check_resize(GTK_CONTAINER(app->window));
+                NSView* view=gdk_quartz_window_get_nsview(gtk_widget_get_window(app->window));
+                [view setNeedsDisplay:YES];
+                [view displayIfNeeded];
+                [[view layer] displayIfNeeded];
+                if (app->opt.trace && app->firstFrame) std::cerr<<"waiting_for_window_redraw=1\n";
+            }
+        }
+        frame->pending=0;
+        return G_SOURCE_REMOVE;
+    },this);
 }
 
 void App::renderError(const char* reason) {

@@ -6,6 +6,7 @@
 // delegate or finish launching. AppKit queues Finder requests until then.
 @interface QLDocumentHandler : NSObject <NSApplicationDelegate> {
     ql::App* viewer;
+    BOOL launched;
 }
 - (instancetype)initWithViewer:(ql::App*)app;
 @end
@@ -16,9 +17,22 @@
     if (self) viewer=app;
     return self;
 }
+- (void)applicationDidFinishLaunching:(NSNotification*)notification {
+    launched=YES;
+}
 - (void)application:(NSApplication*)sender openFiles:(NSArray<NSString*>*)paths {
     const char* name=[[paths firstObject] fileSystemRepresentation];
-    if (name) viewer->openFile(name);
+    if (name && !launched) viewer->openFile(name);
+    else if (name) {
+        // AppKit also dispatches Apple events from inside GDK's poll function.
+        // Return to GLib before presenting the GTK window or starting a GTask.
+        struct Request { ql::App* app; std::string path; };
+        g_idle_add_full(G_PRIORITY_DEFAULT,+[](gpointer p)->gboolean {
+            auto* request=static_cast<Request*>(p);
+            request->app->openFile(std::move(request->path));
+            return G_SOURCE_REMOVE;
+        },new Request{viewer,name},+[](gpointer p){delete static_cast<Request*>(p);});
+    }
     [sender replyToOpenOrPrint:name ? NSApplicationDelegateReplySuccess : NSApplicationDelegateReplyFailure];
 }
 @end

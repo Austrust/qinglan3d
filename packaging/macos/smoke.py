@@ -64,7 +64,12 @@ def wait_frame(process, log, count):
         if log.exists() and log.read_text(errors='replace').count('first_frame_ms=') >= count:
             return
         time.sleep(0.2)
-    raise RuntimeError(f'No first frame for model {count} in the test window')
+    if process.poll() is None and count > 1:
+        report = log.with_suffix('.sample')
+        subprocess.run(['/usr/bin/sample', str(process.pid), '1', '-file', report], timeout=10)
+        if report.exists():
+            print(report.read_text(errors='replace').split('Binary Images:')[0][:6400])
+    raise RuntimeError(f'No first frame for model {count} in the test window (exit={process.poll()})')
 
 
 def gui(app, snapshot, work, env):
@@ -82,6 +87,16 @@ def gui(app, snapshot, work, env):
     # running window. No accessibility permission or simulated input needed.
     model = work / '轴承座 中文.step'
     shutil.copyfile(app / 'Contents/Resources/share/qinglan3d/QL-32.step', model)
+    inspect_model = run_viewer([exe, '--no-cache', '--inspect', model], work, env)
+    if json.loads(inspect_model.stdout)['parts'] != 27:
+        raise RuntimeError('Unexpected model at the Unicode path')
+    try:
+        check_reopen(launch, app, model, work, env)
+    finally:
+        check_launch(exe, app, model, work, env)
+
+
+def check_reopen(launch, app, model, work, env):
     log = work / 'window.log'
     with log.open('wb') as trace, subprocess.Popen(launch, cwd=work, env=env, stderr=trace) as process:
         try:
@@ -98,6 +113,8 @@ def gui(app, snapshot, work, env):
             except subprocess.TimeoutExpired:
                 process.kill()
 
+
+def check_launch(exe, app, model, work, env):
     # Also launch via LaunchServices without passing a model on argv. Only
     # AppKit's file event can supply the path on this first launch.
     log = work / 'launch.log'
