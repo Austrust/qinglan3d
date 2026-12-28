@@ -11,7 +11,7 @@ import zipfile
 from mesh_fixtures import write_samples
 
 
-def test(exe, work):
+def test(exe, work, profile):
     cache = work / 'cache'
     env = dict(os.environ, XDG_CACHE_HOME=str(cache), XDG_CONFIG_HOME=str(work / 'config'))
     env.pop('QINGLAN3D_NO_CACHE', None)
@@ -51,8 +51,9 @@ def test(exe, work):
     upper = folder / '中文 零件.StL'
     upper.write_bytes((folder / 'ascii.stl').read_bytes())
     assert not inspect(upper)['cached'] and inspect(upper)['cached']
-    entries = list((cache / 'qinglan3d/models').glob('*.qlm'))
+    entries = list((cache / profile / 'models').glob('*.qlm'))
     assert len(entries) == 1 and entries[0].is_file(), entries
+    assert not (cache / ('qinglan3d' if profile == 'qinglan3d-preview' else 'qinglan3d-preview')).exists()
     if os.name != 'nt':  # NTFS permissions are inherited ACLs, not POSIX mode bits.
         assert entries[0].stat().st_mode & 0o077 == 0
     entries[0].write_bytes(b'truncated')
@@ -104,4 +105,4 @@ def test(exe, work):
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory(prefix='ql-test-') as root:
-        test(Path(sys.argv[1]).resolve(), Path(root))
+        test(Path(sys.argv[1]).resolve(), Path(root), sys.argv[2] if len(sys.argv) > 2 else 'qinglan3d')

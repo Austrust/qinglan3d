@@ -50,7 +50,7 @@ void App::build() {
     gtk_style_context_add_provider_for_screen(gdk_screen_get_default(),GTK_STYLE_PROVIDER(css),GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_unref(css);
     window=gtk_window_new(GTK_WINDOW_TOPLEVEL);style(window,"ql");
-    gtk_window_set_title(GTK_WINDOW(window),"轻览 3D");
+    gtk_window_set_title(GTK_WINDOW(window),appTitle);
     if (auto* image=logo(asset("qinglan3d.svg"),128)) {
         gtk_window_set_icon(GTK_WINDOW(window),image);
         g_object_unref(image);
@@ -69,9 +69,13 @@ void App::build() {
     notice=add(root,box(false,8,"notice"));
     noticeText=add(notice,label("",nullptr,true),true);
     add(notice,button("close","","关闭提示",[this]{show(notice,false);},false,"sm"));
-    auto* body=add(root,box(),true);
-    buildSidebar(body);
-    buildViewport(body);
+    workspace=add(root,gtk_paned_new(GTK_ORIENTATION_HORIZONTAL),true);
+    buildSidebar(workspace);
+    buildViewport(workspace);
+    gtk_paned_set_position(GTK_PANED(workspace),panelWidth);
+    g_signal_connect(workspace,"notify::position",G_CALLBACK(+[](GtkPaned* pane,GParamSpec*,App* a){
+        if (a->sidebar && gtk_widget_get_mapped(a->side)) a->panelWidth=gtk_paned_get_position(pane);
+    }),this);
     auto* footer=add(root,box(false,14,"footer"));
     timing=add(footer,label("","ok"));
     footerInfo=add(footer,label("",nullptr,true),true);
@@ -81,27 +85,98 @@ void App::build() {
 }
 
 void App::buildHeader(Widget root) {
-    auto* bar=add(root,box(false,4,"top"));
-    add(bar,picture(asset("qinglan3d.svg"),35));
-    auto* name=add(bar,label("轻览 3D","brand"));gtk_widget_set_margin_start(name,4);
-    add(bar,button("open","打开","打开模型  "+shortcut("O"),[this]{openDialog();},false,"solid"));
-    openRecent=add(bar,button("time","","最近打开",[this]{recentMenu();}));
-    divider(bar);
-    sideToggle=add(bar,button("tree","","模型结构  Tab",[this]{
-        if (!updating) {sidebar=active(sideToggle);fitNext=true;sync();}
-    },true));
+    auto* top=add(root,box(false,6,"top"));
+    add(top,picture(asset("qinglan3d.svg"),26));
+    add(top,label("轻览 3D","brand"));
+#ifdef QL_PREVIEW
+    add(top,label("预览","metadata"));
+#endif
+    divider(top);
+    auto* menus=add(top,gtk_menu_bar_new());
+    auto group=[menus](const char* title,const Items& entries){
+        auto* item=gtk_menu_item_new_with_label(title);
+        gtk_menu_shell_append(GTK_MENU_SHELL(menus),item);
+        if (!entries.empty()) gtk_menu_item_set_submenu(GTK_MENU_ITEM(item),menuItems(entries));
+        return item;
+    };
+    menu=group("文件",{});
+    mainMenu();
+    Items directions{{"适合窗口    F",[this]{fit();}},{"复位视图    Home",[this]{resetView();}},{"",{}}};
+    for (int i=0;i<7;++i) directions.push_back({std::string(views[i])+"    "+std::to_string(i),[this,i]{direction(i);}});
+    directions.push_back({"",{}});
+    directions.push_back({"切换显示样式    W",[this]{chooseStyle((int(view.style)+1)%4);}});
+    directions.push_back({"显示或隐藏结构树    Tab",[this]{check(sideToggle,!sidebar);}});
+    viewMenu=group("视图",directions);
+    Items measures;
+    const char* keys[]={"    M","    E","    S","    R","","","","","    B"};
+    for (size_t i=0;i<std::size(modeNames);++i)
+        measures.push_back({std::string(modeNames[i])+keys[i],[this,i]{setMeasure(Measure(i));}});
+    measureMenu=group("测量",measures);
+    partMenu=group("零件",{{"搜索零件    "+shortcut("F"),[this]{check(sideToggle,true);gtk_widget_grab_focus(filter);}},
+        {"聚焦选中件    Shift+F",[this]{fit(view.selected);}},{"隐藏    H",[this]{hideSelected();}},
+        {"隔离    I",[this]{isolateSelected();}},{"显示全部    A",[this]{showAll();}},{"",{}},
+        {"剖切    C",[this]{toggle(Tool::Section);}},{"爆炸    X",[this]{toggle(Tool::Explode);}},
+        {"分割    P",[this]{toggle(Tool::Split);}},{"撤销分割    "+shortcut("Z"),[this]{undo();}}});
+    fileName=label("","document",true);
+    gtk_label_set_ellipsize(GTK_LABEL(fileName),PANGO_ELLIPSIZE_MIDDLE);
+    gtk_label_set_xalign(GTK_LABEL(fileName),.5);
+    gtk_label_set_max_width_chars(GTK_LABEL(fileName),48);
+    gtk_box_set_center_widget(GTK_BOX(top),fileName);
+    auto* right=box(false,9);
+    gtk_box_pack_end(GTK_BOX(top),right,FALSE,TRUE,0);
+    fileType=add(right,label("","metadata"));divider(right);
+    add(right,button("help","快捷键","操作和快捷键  F1",[this]{help();},false,"help"));
+
+    commands=add(root,box(false,0,"commands"));
+    // On wide monitors keep the groups close together and the output tools at the end.
+    g_signal_connect(commands,"size-allocate",G_CALLBACK(+[](GtkWidget* strip,GtkAllocation* bounds,gpointer){
+        auto* context=gtk_widget_get_style_context(strip);
+        const bool wide=bounds->width>=1480;
+        if (wide==bool(gtk_style_context_has_class(context,"wide"))) return;
+        if (wide) gtk_style_context_add_class(context,"wide");
+        else gtk_style_context_remove_class(context,"wide");
+        auto* children=gtk_container_get_children(GTK_CONTAINER(strip));
+        for (auto* it=children;it;it=it->next) if (GTK_IS_BUTTON(it->data))
+            gtk_box_set_child_packing(GTK_BOX(strip),GTK_WIDGET(it->data),!wide,TRUE,0,GTK_PACK_START);
+        g_list_free(children);
+    }),nullptr);
+    auto command=[this](const char* icon,const char* name,const std::string& hint,Callback fn,bool toggle=false){
+        return add(commands,button(icon,name,hint,std::move(fn),toggle,"command"),true);
+    };
+    command("open","打开","打开模型  "+shortcut("O"),[this]{openDialog();});
+    auto* recentButton=command("time","最近","最近打开的模型",{});
+    on(recentButton,"clicked",[this,recentButton]{recentMenu(recentButton);});
+    divider(commands);
+    sideToggle=command("tree","结构树","显示或隐藏模型结构  Tab",[this]{
+        if (!updating) {sidebar=active(sideToggle);sync();}
+    },true);
+    command("fit","适合窗口","将所有可见零件放入视口  F",[this]{fit();});
+    command("reset","复位","关闭工具、显示全部零件并恢复等轴测  Home",[this]{resetView();});
+    orientation=command("cube","等轴测  ▾","标准视图  0–6",[this]{
+        Items items;
+        for (int i=0;i<7;++i) items.push_back({std::string(views[i])+"       "+std::to_string(i),[this,i]{direction(i);}});
+        popup(orientation,items);
+    });
+    divider(commands);
+    styleButton=command("shaded","着色带边  ▾","显示样式  W",[this]{
+        Items items;
+        for (int i=0;i<4;++i) items.push_back({styles[i],[this,i]{chooseStyle(i);}});
+        popup(styleButton,items);
+    });
+    gridButton=command("grid","网格","底面网格  G",[this]{if (!updating) {view.grid=active(gridButton);redraw();}},true);
+    darkButton=command("dark","深色","深色视口  D",[this]{if (!updating) {view.dark=active(darkButton);redraw();}},true);
+    divider(commands);
     const std::array<const char*,4> icons{"ruler","cut","explode","split"};
     const std::array<const char*,4> names{"测量","剖切","爆炸","分割"};
     const std::array<const char*,4> hints{"测量三轴间距、边长、面积、角度或孔径  M","打开或关闭剖切  C","展开或收拢装配  X","沿平面或按连通体拆分零件  P"};
     for (int i=0;i<4;++i) {
-        tools[i]=add(bar,button(icons[i],names[i],hints[i],[this,i]{
+        tools[i]=command(icons[i],names[i],hints[i],[this,i]{
             if (!updating) toggle(Tool(i+1));
-        },true));
+        },true);
     }
-    space(bar);
-    shot=add(bar,button("capture","截图","保存带标注的视口截图  "+shortcut("Shift+S"),[this]{screenshot();}));
-    divider(bar);
-    menu=add(bar,button("menu","","打开菜单和快捷键说明",[this]{mainMenu();}));
+    space(commands);divider(commands);
+    command("capture","截图","保存带标注的视口截图  "+shortcut("Shift+S"),[this]{screenshot();});
+    exportButton=command("save","导出","导出选中件为 STL  "+shortcut("S"),[this]{exportSelected();});
 }
 
 void App::buildRibbon(Widget root) {
@@ -185,7 +260,9 @@ void App::buildRibbon(Widget root) {
 }
 
 void App::buildViewport(Widget body) {
-    overlay=add(body,gtk_overlay_new(),true);
+    overlay=gtk_overlay_new();
+    gtk_widget_set_size_request(overlay,380,-1);
+    gtk_paned_pack2(GTK_PANED(body),overlay,TRUE,FALSE);
 #ifdef __APPLE__
     gl=gtk_drawing_area_new();
     gtk_widget_set_has_window(gl,FALSE);
@@ -204,36 +281,8 @@ void App::buildViewport(Widget body) {
     hud=layer(overlay,gtk_drawing_area_new(),GTK_ALIGN_FILL,GTK_ALIGN_FILL);
     // Keep HUD events in logical coordinates. Only the framebuffer uses device pixels.
     gtk_widget_set_can_focus(hud,TRUE);
-    floating=layer(overlay,box(false,1,"floating"),GTK_ALIGN_CENTER,GTK_ALIGN_END);
-    gtk_widget_set_margin_bottom(floating,20);
-    add(floating,button("fit","","适合窗口  F",[this]{fit();}));
-    orientation=add(floating,button("cube","等轴测  ▾","标准视图  0–6",[this]{
-        Items items;
-        for (int i=0;i<7;++i) items.push_back({std::string(views[i])+"       "+std::to_string(i),[this,i]{direction(i);}});
-        popup(orientation,items,true);
-    }));
-    divider(floating);
-    styleButton=add(floating,button("assembly","着色带边  ▾","显示样式  W",[this]{
-        Items items;
-        for (int i=0;i<4;++i) items.push_back({styles[i],[this,i]{chooseStyle(i);}});
-        popup(styleButton,items,true);
-    }));
-    divider(floating);
-    gridButton=add(floating,button("grid","","底面网格  G",[this]{if (!updating) { view.grid=active(gridButton);redraw(); }},true));
-    darkButton=add(floating,button("dark","","深色视口  D",[this]{if (!updating) { view.dark=active(darkButton);redraw(); }},true));
 
-    welcome=layer(overlay,box(true),GTK_ALIGN_FILL,GTK_ALIGN_FILL);style(welcome,"welcome");
-    space(welcome);
-    auto* intro=add(welcome,box(true,13));gtk_widget_set_halign(intro,GTK_ALIGN_CENTER);
-    add(intro,picture(asset("qinglan3d.svg"),90));
-    auto* heading=add(intro,label("拖入三维模型","title"));
-    gtk_widget_set_halign(heading,GTK_ALIGN_CENTER);gtk_widget_set_margin_top(heading,8);
-    auto* hint=add(intro,label("STEP  ·  STL  ·  SOLIDWORKS 零件与装配  ·  IGES  ·  3MF  ·  OBJ  ·  GLB","hint"));
-    gtk_widget_set_halign(hint,GTK_ALIGN_CENTER);
-    auto* buttons=add(intro,box(false,12));gtk_widget_set_halign(buttons,GTK_ALIGN_CENTER);gtk_widget_set_margin_top(buttons,14);
-    add(buttons,button("open","打开模型",shortcut("O"),[this]{openDialog();},false,"solid"));
-    add(buttons,button("cube","查看示例装配","打开 QL-32 轴承座",[this]{sample();},false,"outline"));
-    space(welcome);
+    buildWelcome();
 
     toastBox=layer(overlay,box(false,0,"toast"),GTK_ALIGN_CENTER,GTK_ALIGN_START);
     gtk_widget_set_margin_top(toastBox,18);toastText=add(toastBox,label(""));
@@ -249,15 +298,51 @@ void App::buildViewport(Widget body) {
     gtk_overlay_set_overlay_pass_through(GTK_OVERLAY(overlay),drop,TRUE);
 }
 
+void App::buildWelcome() {
+    welcome=layer(overlay,box(true,0,"welcome"),GTK_ALIGN_FILL,GTK_ALIGN_FILL);
+    space(welcome);
+    auto* start=add(welcome,box(false,64));gtk_widget_set_halign(start,GTK_ALIGN_CENTER);
+    auto* intro=add(start,box(true,10));gtk_widget_set_valign(intro,GTK_ALIGN_CENTER);
+    add(intro,label("打开三维模型","title"));
+    add(intro,label("将零件或装配文件拖到窗口中","hint"));
+    auto* buttons=add(intro,box(false,10));
+    gtk_widget_set_margin_top(buttons,16);gtk_widget_set_margin_bottom(buttons,16);
+    add(buttons,button("open","打开文件",shortcut("O"),[this]{openDialog();},false,"solid"));
+    auto* recentButton=add(buttons,button("time","最近打开  ▾","查看最近打开的模型",{},false,"outline"));
+    on(recentButton,"clicked",[this,recentButton]{recentMenu(recentButton);});
+    add(intro,label("STEP  ·  IGES  ·  SOLIDWORKS 零件与装配\nSTL  ·  3MF  ·  OBJ  ·  GLB  等网格格式","formats"));
+
+    auto* example=add(start,gtk_button_new());style(example,"sample");
+    on(example,"clicked",[this]{sample();});
+    auto* tile=box(true,14);gtk_container_add(GTK_CONTAINER(example),tile);
+    auto* image=add(tile,gtk_image_new());
+    // A model opened directly should not have to decode the welcome illustration.
+    on(image,"map",[image]{
+        if (gtk_image_get_storage_type(GTK_IMAGE(image))!=GTK_IMAGE_EMPTY) return;
+        onScale(image,[image](int scale){
+            auto* pixbuf=gdk_pixbuf_new_from_file_at_scale(asset("QL-32.png").c_str(),284*scale,-1,TRUE,nullptr);
+            if (!pixbuf) pixbuf=logo(asset("qinglan3d.svg"),96*scale);
+            if (!pixbuf) return;
+            auto* surface=gdk_cairo_surface_create_from_pixbuf(pixbuf,scale,nullptr);
+            gtk_image_set_from_surface(GTK_IMAGE(image),surface);
+            cairo_surface_destroy(surface);g_object_unref(pixbuf);
+        });
+    });
+    auto* caption=add(tile,box(false,10));
+    add(caption,label("QL-32  轴承座","strong"));space(caption);
+    add(caption,label("查看示例装配  →","link"));
+    space(welcome);
+}
+
 void App::sync() {
     if (!ready) return;
     updating=true;
     bool open=bool(doc);
-    show(side,open && sidebar);show(floating,open);
-    show(welcome,!open);show(busy,loading!=nullptr);show(drop,false);
+    show(side,open && sidebar);show(commands,open);
+    for (auto* item:{viewMenu,measureMenu,partMenu}) gtk_widget_set_sensitive(item,open);
+    show(welcome,!open && opt.path.empty());show(busy,loading!=nullptr);show(drop,false);
     show(toastBox,toastTimer!=0);show(notice,open && !doc->scene.note.empty());
     show(footerHint,open);
-    gtk_widget_set_sensitive(shot,open);
     gtk_widget_set_sensitive(sideToggle,open);check(sideToggle,sidebar && open);
     check(gridButton,view.grid);check(darkButton,view.dark);
     if (!open) {
@@ -281,7 +366,8 @@ void App::updateTools() {
     for (int i=0;i<3;++i) check(planeButtons[i],axis==i);
     gtk_widget_set_sensitive(undoButton,!history.empty());
     gtk_widget_set_sensitive(splitByPlane,sectionOn);
-    gtk_widget_set_sensitive(hide,view.hasSelection());gtk_widget_set_sensitive(isolate,view.hasSelection());
+    for (auto* item:{focusPart,hide,isolate}) gtk_widget_set_sensitive(item,view.hasSelection());
+    gtk_widget_set_sensitive(exportButton,view.hasSelection() || view.hidden.size()==1);
     gtk_widget_set_sensitive(reveal,std::find(view.hidden.begin(),view.hidden.end(),true)!=view.hidden.end());
     title(styleButton,std::string(styles[int(view.style)])+"  ▾");
     title(orientation,std::string(views[orient])+"  ▾");
@@ -395,7 +481,9 @@ void App::updateMeasure() {
     text(details,note);tip(details,note);gtk_widget_set_sensitive(copy,reading.valid);
 }
 void App::fit(int only) { view.fit(only);redraw(); }
+void App::resetView() {setTool(Tool::None);view.showAll();select(-1);refreshTree();direction(0);}
 void App::direction(int target) {
+    hoverNavigation({});
     orient=target;view.orient(Direction(target));updateTools();redraw();
 }
 void App::chooseStyle(int value) {view.style=Style(value);updateTools();redraw();}

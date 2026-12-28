@@ -212,13 +212,19 @@ def package(prefix, build, out, version, runtime=None):
     system32 = Path(os.environ['SystemRoot']) / 'System32'
     overrides = {name.lower(): runtime / name for name in ('libTKService.dll', 'libtiff-6.dll')} if runtime else {}
     out.mkdir(parents=True, exist_ok=True)
-    stem = f'qinglan3d-{version}-windows-x64'
+    cache = build / 'CMakeCache.txt'
+    preview = cache.is_file() and 'QL_PREVIEW:BOOL=ON' in cache.read_text(encoding='utf-8').splitlines()
+    stem = 'qinglan3d-ui-preview-windows-x64' if preview else f'qinglan3d-{version}-windows-x64'
     archive = out / (stem + '.zip')
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         stage = Path(tmp) / stem
         for name in ('qinglan3d.exe', 'qinglan3d-reader.exe', 'assets/qinglan3d.svg',
-                     'assets/theme.css', 'assets/QL-32.step'):
+                     'assets/theme.css', 'assets/QL-32.step', 'assets/QL-32.png'):
             copy(build / name, stage / name)
+        if preview:
+            copy(ROOT / 'README.md', stage / 'README.md')
+            for image in (ROOT / 'docs').glob('*.png'):
+                copy(image, stage / 'docs' / image.name)
         gtk(prefix, stage)
         occt(prefix, stage)
         dependencies(prefix, stage, system32, overrides)

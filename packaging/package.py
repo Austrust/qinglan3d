@@ -1,4 +1,4 @@
-"""Package a Fedora RPM or Ubuntu DEB and the corresponding source archive."""
+"""Package a Fedora RPM, Ubuntu DEB or standalone UI preview and its source archive."""
 from argparse import ArgumentParser
 from pathlib import Path
 import gzip
@@ -64,6 +64,30 @@ Description: Offline CAD and mesh viewer with a Chinese user interface
         run('dpkg-deb', '--build', '--root-owner-group', '-Zxz', '-z6', stage, package)
 
 
+def build_preview(build, dest):
+    os_info = platform.freedesktop_os_release()
+    target = (os_info['ID'], os_info['VERSION_ID'])
+    if platform.machine() != 'x86_64' or target not in (('ubuntu', '24.04'), ('fedora', '45')):
+        raise RuntimeError('Build previews on Ubuntu 24.04 or Fedora 45 x86-64')
+    stem = f'qinglan3d-ui-preview-{target[0]}-{target[1]}-x86_64'
+    package = dest / (stem + '.tar.gz')
+    with tempfile.TemporaryDirectory(dir=dest) as tmp:
+        run('cmake', '--install', build, '--prefix', '/usr', '--strip', env=dict(os.environ, DESTDIR=tmp))
+        stage = Path(tmp)
+        launcher = stage / 'qinglan3d'
+        shutil.copyfile(root / 'packaging/run-local.sh', launcher)
+        launcher.chmod(0o755)
+        run(launcher, '--no-cache', '--inspect', '--sample')
+        # Unpack without any desktop file or MIME association that would launch the installed version.
+        with tarfile.open(stage / package.name, 'w:gz') as out:
+            for path in ('qinglan3d', 'usr/bin', 'usr/share/qinglan3d'):
+                out.add(stage / path, f'{stem}/{path}')
+            for path in (stage / 'usr/share/doc/qinglan3d').iterdir():
+                out.add(path, f'{stem}/{path.name}')
+        (stage / package.name).replace(package)
+    return package
+
+
 def build_rpm(tar, version, jobs):
     os_info = platform.freedesktop_os_release()
     if platform.machine() != 'x86_64' or os_info['ID'] != 'fedora' or os_info['VERSION_ID'] != '45':
@@ -84,7 +108,7 @@ def build_rpm(tar, version, jobs):
 
 def source(tar, version):
     files = ['.gitignore', 'CMakeLists.txt', 'README.md', 'assets/qinglan3d.svg', 'assets/theme.css',
-             'assets/QL-32.step', 'packaging/SW-NOTICES.txt', 'packaging/copyright',
+             'assets/QL-32.step', 'assets/QL-32.png', 'packaging/SW-NOTICES.txt', 'packaging/copyright',
              'packaging/qinglan3d.desktop', 'packaging/qinglan3d.xml', 'packaging/package.py',
              'packaging/run-local.sh', 'packaging/qinglan3d.spec', 'docs/viewer.png',
              'docs/measure.png', 'docs/section.png', 'docs/exploded.png', 'docs/xyz.png', 'docs/face-gap.png',
@@ -112,7 +136,7 @@ if __name__ == '__main__':
     cli = ArgumentParser()
     cli.add_argument('--build', type=Path, default=root / 'build')
     cli.add_argument('--dest', type=Path, default=root / 'dist')
-    cli.add_argument('--format', choices=['deb', 'rpm', 'source'],
+    cli.add_argument('--format', choices=['deb', 'rpm', 'source', 'preview'],
                      default='rpm' if platform.freedesktop_os_release()['ID'] == 'fedora' else 'deb')
     cli.add_argument('-j', '--jobs', type=int, default=4, help='Parallel build jobs for rpmbuild')
     args = cli.parse_args()
@@ -121,11 +145,19 @@ if __name__ == '__main__':
     build, dest = args.build.resolve(), args.dest.resolve()
     dest.mkdir(exist_ok=True, parents=True)
     version = re.search(r'project\(qinglan3d VERSION ([0-9.]+)', (root / 'CMakeLists.txt').read_text())[1]
+    if args.format in ('preview', 'deb'):
+        preview = 'QL_PREVIEW:BOOL=ON' in (build / 'CMakeCache.txt').read_text().splitlines()
+        if preview != (args.format == 'preview'):
+            cli.error('Use -DQL_PREVIEW=ON for --format preview and OFF for --format deb')
+        if preview:
+            version = 'ui-preview'
     tar = dest / f'qinglan3d-{version}-source.tar.gz'
     source(tar, version)
     products = [tar]
     if args.format == 'rpm':
         products.append(build_rpm(tar, version, args.jobs))
+    elif args.format == 'preview':
+        products.append(build_preview(build, dest))
     elif args.format == 'deb':
         deb = dest / f'qinglan3d_{version}_amd64.deb'
         build_deb(build, deb, version)

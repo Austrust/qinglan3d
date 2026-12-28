@@ -185,7 +185,7 @@ void App::cancelLoad() {
     if (!loading) return;
     progress({});
     if (!opt.snapshot.empty()) {status=1;gtk_widget_destroy(window);return;}
-    toast("已取消");sync();
+    toast("已取消");mainMenu();sync();
 }
 
 void App::load(std::string path,bool refresh) {
@@ -201,7 +201,7 @@ void App::load(std::string path,bool refresh) {
     },[this,path](auto&& document,std::string error){
         progress({});
         if (!error.empty() || !document) {
-            sync();message("无法打开“"+basename(path)+"”",error,true);return;
+            mainMenu();sync();message("无法打开“"+basename(path)+"”",error,true);return;
         }
         accept(std::move(document));
     });
@@ -211,6 +211,7 @@ void App::accept(std::shared_ptr<Document> incoming) {
     doc=std::move(incoming);history.clear();
     renderer.dirty=true;fitNext=firstFrame=true;
     dragButton=0;dragging=rotating=false;
+    hoverNavigation({});
     view.reset(doc.get());
     axis=orient=0;sectionOn=explodeOn=false;tool=Tool::None;
     updating=true;
@@ -218,7 +219,7 @@ void App::accept(std::shared_ptr<Document> incoming) {
     gtk_range_set_value(GTK_RANGE(explodeSlider),54);text(explodeLabel,"54 %");
     check(reverse,false);gtk_entry_set_text(GTK_ENTRY(filter),"");
     updating=false;
-    gtk_window_set_title(GTK_WINDOW(window),(basename(doc->path)+"  ·  轻览 3D").c_str());
+    gtk_window_set_title(GTK_WINDOW(window),(basename(doc->path)+"  ·  "+appTitle).c_str());
     text(noticeText,doc->scene.note);tip(noticeText,doc->scene.note);
     text(footerHint,"左键旋转    中键平移    滚轮缩放    双击聚焦");
     pendingSave=!opt.snapshot.empty();shotPath=opt.snapshot;
@@ -229,7 +230,7 @@ void App::accept(std::shared_ptr<Document> incoming) {
         prefs(true);
     }
     if (!doc->triangleCount) view.style=Style::Edges;
-    populate();updateUnits(doc->scene.unit.empty()?-1:0);sync();
+    populate();updateUnits(doc->scene.unit.empty()?-1:0);mainMenu();sync();
     gtk_widget_grab_focus(gl);redraw();
 }
 
@@ -311,13 +312,14 @@ void App::exportSelected() {
 
 void App::prefs(bool save) {
     if (!opt.snapshot.empty()) return;
-    auto dir=fs::u8path(g_get_user_config_dir())/"qinglan3d";
+    auto dir=fs::u8path(g_get_user_config_dir())/profile;
     auto path=(dir/"settings.ini").u8string();
     auto* config=g_key_file_new();
     if (save) {
         g_key_file_set_boolean(config,"View","dark",view.dark);
         g_key_file_set_boolean(config,"View","grid",view.grid);
         g_key_file_set_boolean(config,"View","sidebar",sidebar);
+        g_key_file_set_integer(config,"View","panelWidth",panelWidth);
         int i=0;
         for (auto& s:recent) if (g_utf8_validate(s.data(),s.size(),nullptr))
             g_key_file_set_string(config,"Recent",std::to_string(i++).c_str(),s.c_str());
@@ -331,6 +333,8 @@ void App::prefs(bool save) {
             if (g_key_file_has_key(config,"View",name,nullptr)) value=g_key_file_get_boolean(config,"View",name,nullptr);
         };
         flag("dark",view.dark);flag("grid",view.grid);flag("sidebar",sidebar);
+        if (g_key_file_has_key(config,"View","panelWidth",nullptr))
+            panelWidth=std::clamp(g_key_file_get_integer(config,"View","panelWidth",nullptr),224,1200);
         for (int i=0;i<10;++i) {
             auto* s=g_key_file_get_string(config,"Recent",std::to_string(i).c_str(),nullptr);
             if (s) {recent.emplace_back(s);g_free(s);}
@@ -339,7 +343,7 @@ void App::prefs(bool save) {
     g_key_file_free(config);
 }
 
-void App::recentMenu() {
+void App::recentMenu(Widget anchor) {
     Items items;
     for (const auto& s:recent) {
         auto f=fs::u8path(s);
@@ -350,30 +354,33 @@ void App::recentMenu() {
         items.push_back({"",{}});
         items.push_back({"清空最近记录",[this]{recent.clear();prefs(true);}});
     }
-    popup(openRecent,items);
+    popup(anchor,items);
 }
 
 void App::mainMenu() {
-    Items items{{"打开示例装配",[this]{sample();}}};
+    Items items{{"打开模型…    "+shortcut("O"),[this]{openDialog();}},{"打开示例装配",[this]{sample();}}};
     if (doc) {
         items.push_back({"重新读取    "+shortcut("R"),[this]{load(doc->path,true);}});
         if (includes(cadFormats,suffix(doc->path))) items.push_back({opt.fine?"切换到快速精度":"切换到精细曲面",[this]{opt.fine=!opt.fine;load(doc->path);}});
         items.push_back({"导出选中件为 STL…    "+shortcut("S"),[this]{exportSelected();}});
-        items.push_back({"复位视图    Home",[this]{setTool(Tool::None);showAll();select(-1);direction(0);}});
+        items.push_back({"保存视口截图…    "+shortcut("Shift+S"),[this]{screenshot();}});
     }
     items.push_back({"",{}});
     items.push_back({"清除预览缓存",[this]{clearCache();toast("已清理本地预览缓存");}});
     items.push_back({"操作和快捷键    F1",[this]{help();}});
     items.push_back({"退出    "+shortcut("Q"),[this]{gtk_widget_destroy(window);}});
-    popup(menu,items);
+    auto* files=menuItems(items);
+    gtk_widget_show_all(files);
+    gtk_menu_item_set_submenu(GTK_MENU_ITEM(menu),files);
 }
 
 void App::help() {
-    message("轻览 3D  ·  " QL_VERSION,
+    message(std::string(appTitle)+"  ·  " QL_VERSION,
         "打开    "+shortcut("O")+" 或拖入文件，"+shortcut("R")+" 重新读取\n"
         "视图    左键旋转，中键、右键或 Shift+左键平移，滚轮缩放\n"
         "选取    单击选中，双击聚焦，F 适合窗口，Home 复位\n"
-        "方向    0 等轴测，1 正视，2 右视，3 俯视，4 后视，5 左视，6 仰视\n"
+        "方向    点立方体切换方向，点小房子返回等轴测\n"
+        "视图    0 等轴测，1 正视，2 右视，3 俯视，4 后视，5 左视，6 仰视\n"
         "零件    H 隐藏，I 隔离，A 全部显示，Tab 切换结构树\n"
         "检查    M 测量，C 剖切，X 爆炸，P 分割，"+shortcut("Z")+" 撤销分割\n"
         "测量    M 两点 XYZ，E 边长与边间距，S 面积与面间距\n"

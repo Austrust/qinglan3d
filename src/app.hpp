@@ -6,6 +6,7 @@
 #include "load.hpp"
 #include <memory>
 #include <chrono>
+#include <optional>
 
 namespace ql {
 struct Options {
@@ -25,7 +26,8 @@ class App {
     Reading reading;
     Tool tool = Tool::None;
     Units units;
-    int orient = 0, axis = 0;
+    int orient = 0, axis = 0, panelWidth = 282;
+    std::optional<Direction> navigation;
     bool updating = false, snap = true, sidebar = true, ready = false, failed = false;
     bool fitNext = true, dragging = false, firstFrame = false, pendingSave = false;
     bool sectionOn = false, explodeOn = false;
@@ -42,11 +44,12 @@ class App {
     std::vector<std::string> recent;
     struct Change { int index; Part part; size_t parts, meshes; };
     std::vector<Change> history;
-    Widget window{}, gl{}, hud{}, side{}, overlay{}, welcome{}, drop{}, busy{}, busyText{}, spinner{};
+    Widget window{}, gl{}, hud{}, workspace{}, side{}, overlay{}, welcome{}, drop{}, busy{}, busyText{}, spinner{};
     Widget toastBox{}, toastText{}, notice{}, noticeText{}, footerInfo{}, footerHint{}, timing{};
-    Widget tree{}, filter{}, fileName{}, fileType{}, count{}, sizeTitle{}, unitMenu{}, sizeLabel[3]{};
-    Widget openRecent{}, menu{}, sideToggle{}, hide{}, isolate{}, reveal{}, shot{}, tools[4]{};
-    Widget ribbon{}, pages[4]{}, floating{}, orientation{}, styleButton{}, gridButton{}, darkButton{};
+    Widget tree{}, filter{}, fileName{}, fileType{}, count{}, sizeTitle{}, subject{}, unitMenu{}, sizeLabel[3]{};
+    Widget menu{}, viewMenu{}, measureMenu{}, partMenu{}, commands{}, exportButton{};
+    Widget sideToggle{}, focusPart{}, hide{}, isolate{}, reveal{}, tools[4]{};
+    Widget ribbon{}, pages[4]{}, orientation{}, styleButton{}, gridButton{}, darkButton{};
     Widget modes[4]{}, modeButton{}, snapButton{}, result{}, details{}, copy{}, sectionSlider{}, planeButtons[3]{}, reverse{}, sliceLabel{}, position{}, fill{};
     Widget explodeSlider{}, explodeLabel{}, splitByPlane{}, splitBodies{}, exportPart{}, undoButton{};
     GtkTreeStore* store = nullptr;
@@ -60,6 +63,7 @@ class App {
     void buildSidebar(Widget body);
     void buildRibbon(Widget root);
     void buildViewport(Widget body);
+    void buildWelcome();
     void connectCanvas();
     void connectWindow();
     void redraw(bool keepHover=false);
@@ -69,6 +73,7 @@ class App {
     void renderError(const char* reason);
 #endif
     void queueHover(glm::vec2 p,bool shift);
+    void hoverNavigation(std::optional<Direction> next);
     bool selectingFace() const;
     void setMeasure(Measure next);
     void render();
@@ -85,6 +90,7 @@ class App {
     void isolateSelected();
     void showAll();
     void fit(int only=-1);
+    void resetView();
     void direction(int target);
     void chooseStyle(int value);
     void updateLabels();
@@ -112,7 +118,7 @@ class App {
     void toast(const std::string& text);
     void help();
     void prefs(bool save);
-    void recentMenu();
+    void recentMenu(Widget anchor);
     void mainMenu();
     void quit();
 public:

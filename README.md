@@ -2,38 +2,42 @@
 
 用轻览 3D 打开 STEP、STL 和 SOLIDWORKS 零件及装配体，检查装配关系、测量孔位、查看剖面，或把单个零件导出为 STL。中文界面，模型在本机处理，安装后可以离线使用。
 
-**[查看已发布的安装包](https://github.com/Austrust/qinglan3d/releases/latest)** · [直径和半径](docs/diameter.png) · [三轴间距](docs/xyz.png) · [面积和面间距](docs/face-gap.png) · [测量孔距](docs/measure.png) · [查看剖面](docs/section.png) · [展开装配](docs/exploded.png)
+[下载轻览 3D v0.4.0](https://github.com/Austrust/qinglan3d/releases/tag/v0.4.0)　·　[Windows x64](https://github.com/Austrust/qinglan3d/releases/download/v0.4.0/qinglan3d-0.4.0-windows-x64.zip)　·　[Apple 芯片 Mac](https://github.com/Austrust/qinglan3d/releases/download/v0.4.0/qinglan3d-0.4.0-macos-arm64.dmg)　·　[Ubuntu 24.04](https://github.com/Austrust/qinglan3d/releases/download/v0.4.0/qinglan3d_0.4.0_amd64.deb)　·　[Fedora 45](https://github.com/Austrust/qinglan3d/releases/download/v0.4.0/qinglan3d-0.4.0-1.fc45.x86_64.rpm)
+
+新界面将常用命令集中到顶部。点右上角的方向立方体切换视图，拖动左侧结构树的边缘调整宽度。选中零件后，左下角会显示零件名和可复制的三轴尺寸。
+
+[直径和半径](docs/diameter.png) · [三轴间距](docs/xyz.png) · [面积和面间距](docs/face-gap.png) · [测量孔距](docs/measure.png) · [查看剖面](docs/section.png) · [展开装配](docs/exploded.png)
 
 ![轻览 3D 中的 QL-32 轴承座，左侧为装配结构和整体尺寸](docs/viewer.png)
 
 ## 安装和试用
 
-从 [0.3.0 发布页](https://github.com/Austrust/qinglan3d/releases/tag/v0.3.0) 下载适合自己系统的文件。Windows 和 macOS 包已带运行库，Linux 首次安装可能需要联网下载依赖。打开程序后，点击“查看示例装配”即可试用。
+Windows 和 macOS 包已带运行库，Linux 首次安装可能需要联网下载依赖。启动后点击右侧的 QL-32 轴承座图片即可试用，也可以点击“最近打开”继续查看已有模型。升级会沿用上个正式版的偏好设置和最近文件记录。
 
 ### Windows 10 / 11 x64
 
-下载 `qinglan3d-0.3.0-windows-x64.zip`，右键选择“全部解压”，再双击文件夹里的 `qinglan3d.exe`。移动时保留整个文件夹，主程序需要旁边的读取器、DLL 和资源。要关联模型，右键点击文件，在“打开方式”中选择这个程序。
+下载 `qinglan3d-0.4.0-windows-x64.zip`，右键选择“全部解压”，再双击文件夹里的 `qinglan3d.exe`。升级时请解压到新文件夹。移动时保留整个文件夹，主程序需要旁边的读取器、DLL 和资源。要关联模型，右键点击文件，在“打开方式”中选择这个程序。
 
 便携版未做代码签名。建议使用 Windows 10 22H2 或更新的系统，显卡驱动需支持 OpenGL 3.3。中文显示使用系统字体，出现方框时请安装简体中文补充字体。
 
 ### macOS 15 或更高版本 · Apple 芯片
 
-双击 `qinglan3d-0.3.0-macos-arm64.dmg`，将“轻览 3D”拖入“应用程序”，再从那里启动。此版本使用本地签名，未经 Apple 公证。如果系统拦截，核实下载来源与校验值后，可在“系统设置 → 隐私与安全性”中为此应用选择“仍要打开”。此包仅支持 Apple 芯片。
+双击 `qinglan3d-0.4.0-macos-arm64.dmg`，将“轻览 3D”拖入“应用程序”，再从那里启动。此版本使用本地签名，未经 Apple 公证。如果系统拦截，核实下载来源与校验值后，可在“系统设置 → 隐私与安全性”中为此应用选择“仍要打开”。此包仅支持 Apple 芯片。
 
 ### 核对下载
 
-发布页提供 `SHA256SUMS`。在下载目录运行相应命令，核对安装包对应一行的 SHA-256 值。
+下载 [SHA256SUMS](https://github.com/Austrust/qinglan3d/releases/download/v0.4.0/SHA256SUMS)。在下载目录运行相应命令，核对安装包对应一行的 SHA-256 值。
 
 | 系统 | 命令 |
 | --- | --- |
-| Windows PowerShell | `Get-FileHash .\qinglan3d-0.3.0-windows-x64.zip` |
-| macOS 终端 | `shasum -a 256 qinglan3d-0.3.0-macos-arm64.dmg` |
+| Windows PowerShell | `Get-FileHash .\qinglan3d-0.4.0-windows-x64.zip` |
+| macOS 终端 | `shasum -a 256 qinglan3d-0.4.0-macos-arm64.dmg` |
 | Linux 终端 | `sha256sum --check --ignore-missing SHA256SUMS` |
 
 ### Fedora 45 x86-64
 
 ```sh
-sudo dnf install --setopt=install_weak_deps=False ./qinglan3d-0.3.0-1.fc45.x86_64.rpm
+sudo dnf install --setopt=install_weak_deps=False ./qinglan3d-0.4.0-1.fc45.x86_64.rpm
 qinglan3d --sample
 ```
 
@@ -42,7 +46,7 @@ qinglan3d --sample
 ### Ubuntu 24.04 x86-64
 
 ```sh
-sudo apt install ./qinglan3d_0.3.0_amd64.deb
+sudo apt install ./qinglan3d_0.4.0_amd64.deb
 qinglan3d --sample
 ```
 
@@ -57,7 +61,7 @@ Linux 需要 OpenGL 3.3。远程桌面或显卡驱动有问题时，Linux 用户
 ## 用内置轴承座试一遍
 
 1. 在空窗口点击“查看示例装配”，或运行 `qinglan3d --sample`。左侧应列出 27 个零件实例，整体尺寸为 164 × 116 × 112 mm。
-2. 按 `3` 切到俯视，再按 `R`。将鼠标移到底座右上方安装孔的内圆边，确认蓝圈位置后单击。内孔直径 **Ø12 mm**、半径 **R6 mm**，沉孔外圈为 **Ø20 mm、R10 mm**。
+2. 点右上方方向立方体的“顶”面，或按 `3` 切到俯视。选择“测量 → 直径/半径”或按 `R`。将鼠标移到底座右上方安装孔的内圆边，确认蓝圈位置后单击。内孔直径 **Ø12 mm**、半径 **R6 mm**，沉孔外圈为 **Ø20 mm、R10 mm**。
 3. 按 `B`，依次点右侧上下两孔的内圆边，圆心距应为 **34 mm**。用 `Ctrl+Shift+S` 保存带标注的视口截图。
 4. 按 `E`，点右上孔的内圆边，周长为 **37.699 mm**。再点右下孔的内圆边，两孔之间最窄处约 **22 mm**。
 5. 按 `S`，点右上孔内外圆之间的环形台阶，面积为 **201.062 mm²**。再点右下孔的同一部位，两环面共面，最近的两点相距约 **14 mm**。绿色和橙色分别表示第一、第二个面。
@@ -71,8 +75,9 @@ Linux 需要 OpenGL 3.3。远程桌面或显卡驱动有问题时，Linux 用户
 | 旋转 | 左键在模型上按下并拖动，绕按下时指向的可见表面点旋转。小圆环标出支点，拖过其他零件也不会换点。没点到面时绕模型原点 `(0, 0, 0)` 旋转 |
 | 平移、缩放 | 中键、右键或 `Shift` 加左键拖动平移。滚轮围绕指针缩放 |
 | 选取、聚焦 | 单击零件，双击聚焦。`F` 适合窗口，`Shift+F` 聚焦选中件，`Home` 复位 |
-| 标准视图 | `0` 等轴测，`1` 正视，`2` 右视，`3` 俯视，`4` 后视，`5` 左视，`6` 仰视 |
-| 结构树 | `Tab` 显隐侧栏，`Ctrl+F` 搜索。点眼睛图标切换零件或整组的可见性 |
+| 标准视图 | 点方向立方体的面或左下角的坐标轴端点切换方向。点小房子或按 `0` 回到等轴测，保留剖切和选中件。`1` 正视，`2` 右视，`3` 俯视，`4` 后视，`5` 左视，`6` 仰视 |
+| 结构树 | 拖动侧栏右边缘调宽，`Tab` 显隐侧栏，`Ctrl+F` 搜索。点眼睛图标切换零件或整组的可见性 |
+| 查看尺寸 | 选中零件后，左下角显示名称及沿模型三轴的包围盒尺寸。拖选数值后按 `Ctrl+C` 复制。取消选择可查看整体尺寸 |
 | 检查装配 | `H` 隐藏选中件，`I` 隔离，`A` 显示全部，`X` 爆炸视图 |
 | 显示 | `W` 轮换着色带边、着色、线框和透视内部，`G` 切换网格，`D` 切换深色视口 |
 | 测量 | `M` 两点 XYZ，`E` 选边，`S` 选面，`R` 直径和半径，`B` 圆心距，`Backspace` 撤回上次选择 |
@@ -95,7 +100,7 @@ Linux 需要 OpenGL 3.3。远程桌面或显卡驱动有问题时，Linux 用户
 
 **读数精度**　标有“CAD 源几何”的边长和面积由 Open CASCADE 根据原始曲线和裁剪面计算，孔洞已扣除。标有 `≈` 的边长、面积和最短间距来自预览网格。SOLIDWORKS 使用保存的显示面。STL 等没有面分组的网格会合并共享边的共面三角形。没有原始边分组时，程序可识别连通直段和完整圆轮廓，其他曲边可能只选中一段。
 
-CAD 文件中可识别的圆、圆弧和圆柱直接使用原始半径。SOLIDWORKS 显示网格可拟合完整圆边，以及法线和位置足以确定半径的圆柱面。拟合和三点定圆结果标有 `≈`。两点坐标和剖面读数也受网格精度影响。可从右上角菜单切换到“精细曲面”重新读取 CAD 模型。加工和公差判断请用原始设计数据复核。
+CAD 文件中可识别的圆、圆弧和圆柱直接使用原始半径。SOLIDWORKS 显示网格可拟合完整圆边，以及法线和位置足以确定半径的圆柱面。拟合和三点定圆结果标有 `≈`。两点坐标和剖面读数也受网格精度影响。选择“文件 → 切换到精细曲面”可重新读取 CAD 模型。加工和公差判断请用原始设计数据复核。
 
 带长度单位的模型按毫米导入，尺寸栏可换算为厘米、米或英寸。STL 等缺少单位信息的文件默认显示原数值，选择“假定为”只指定含义。导出的 STL 保留模型原坐标数值，不存单位，切换显示单位不会缩放导出结果。
 
@@ -122,7 +127,7 @@ SOLIDWORKS 装配缺少内嵌网格时，程序会尝试同目录下同名的 SL
 
 配置目录下的 `qinglan3d/settings.ini` 保存最近打开的 10 个路径和视图偏好。缓存目录下的 `qinglan3d/models/` 保存预览几何。Linux 和 macOS 默认使用 `~/.config` 与 `~/.cache`。Windows 默认使用 `%LOCALAPPDATA%` 和当前用户的 Internet 缓存目录，移动或删除便携包时这些数据会保留。三个系统都可用 `XDG_CONFIG_HOME` 和 `XDG_CACHE_HOME` 指定其他位置。
 
-最近记录菜单与右上角主菜单分别提供清空记录和清除缓存的操作。缓存总量目标为 512 MiB，单项超过 256 MiB 时不保留。SLDASM、OBJ 和 glTF 等可能依赖外部文件的格式每次重新读取。
+选择“最近 → 清空最近记录”可移除路径，选择“文件 → 清除预览缓存”可清理预览几何。缓存总量目标为 512 MiB，单项超过 256 MiB 时不保留。SLDASM、OBJ 和 glTF 等可能依赖外部文件的格式每次重新读取。
 
 以下命令用 `qinglan3d` 代表主程序。macOS 可使用 `"/Applications/轻览 3D.app/Contents/MacOS/qinglan3d"`，Windows 在解压目录中使用 `./qinglan3d.exe`。Windows 版是图形程序，读取输出时可通过管道传给 PowerShell 的 `Out-String`。
 
@@ -138,6 +143,8 @@ qinglan3d --trace --sample --snapshot view.png
 ## 从源码构建
 
 编译使用 C++17、GTK 3、OpenGL、Open CASCADE 及 Assimp。Python 用于测试和打包。在源码根目录中执行与系统对应的命令。
+
+默认构建正式版。开发测试时可在独立的构建目录中启用 `-DQL_PREVIEW=ON`，将偏好、最近文件和模型缓存保存在 `qinglan3d-preview` 目录下。正式打包请使用全新的构建目录，或显式设置 `-DQL_PREVIEW=OFF`。
 
 ### Windows · MSYS2 UCRT64
 

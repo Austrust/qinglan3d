@@ -26,9 +26,9 @@ uniform mat4 inverseVP;
 uniform vec3 base, radius;
 uniform float stepSize;
 void main() {
-    float falloff = smoothstep(0.0, 1.68, length(uv - vec2(-0.12,0.24)));
+    float falloff = smoothstep(0.0, 1.82, length(uv - vec2(-0.08,0.18)));
     vec3 bg = dark ? mix(vec3(.174,.222,.266),vec3(.066,.093,.129),falloff)
-                   : mix(vec3(.988,.994,1),vec3(.862,.894,.928),falloff);
+                   : mix(vec3(.993,.997,1),vec3(.865,.906,.946),falloff);
     if (grid) {
         vec3 p0 = (inverseVP * vec4(uv,-1,1)).xyz;
         vec3 ray = (inverseVP * vec4(0,0,2,0)).xyz;
@@ -41,8 +41,8 @@ void main() {
                           (1.-smoothstep(.035,.24,max(spacing.x,spacing.y)));
             float vis = 1.-smoothstep(.45,1.5,length(uv));
             float shade = exp(-2.1*dot((p - base.xy)/radius.xy,(p - base.xy)/radius.xy));
-            bg = mix(bg, dark ? vec3(.58,.69,.75) : vec3(.32,.44,.55), value*vis*(dark?.125:.105));
-            bg *= 1.0 - shade * smoothstep(.05,.4,-normalize(ray).z) * (dark?.35:.14);
+            bg = mix(bg, dark ? vec3(.58,.69,.75) : vec3(.32,.44,.55), value*vis*(dark?.10:.060));
+            bg *= 1.0 - shade * smoothstep(.05,.4,-normalize(ray).z) * (dark?.33:.095);
         }
     }
     color = vec4(bg,1);
@@ -91,7 +91,7 @@ void main() {
     float key = max(0.,dot(N,light));
     float fill = max(0.,dot(N,normalize(vec3(.95,.15,.24))));
     float rim = pow(1.-N.z,3.5);
-    vec3 albedo = selected ? mix(base,vec3(.035,.72,.76),.64) : base;
+    vec3 albedo = selected ? mix(base,vec3(.08,.51,1.),.85) : base;
     vec3 rgb = albedo * (.525 + .108*N.y + .445*key + .172*fill);
     vec3 reflected = reflect(vec3(0,0,-1), N);
     float gloss = .26 * pow(max(0.,dot(reflected,light)),18.);
@@ -99,7 +99,7 @@ void main() {
     gloss += .07 * exp(-pow(abs(reflected.x+.84)*9.,2.));
     rgb += vec3(gloss + rim*.105);
     rgb *= (.78 + .22*occlusion);
-    if (wire) rgb = selected ? vec3(.04,.85,.79) : mix(albedo,vec3(.12,.25,.36),.65);
+    if (wire) rgb = selected ? vec3(.14,.64,1.) : mix(albedo,vec3(.12,.25,.36),.65);
     if (clipping && cut < 1.25*dpi*fwidth(cut)) rgb = vec3(.99,.45,.10);
     color = vec4(min(vec3(1),rgb), xray ? (selected?.58:.19) : 1.);
 })glsl";
@@ -373,7 +373,7 @@ void Renderer::render(const View& view, int scale) {
         glStencilFunc(GL_EQUAL,1,1);glStencilOp(GL_KEEP,GL_ZERO,GL_ZERO);
         glUseProgram(cap);
         vec3 tint=mix(vec3(1.f,.78f,.43f),part.color,.32f);
-        if (int(i)==view.selected) tint={.31f,.91f,.83f};
+        if (int(i)==view.selected) tint={.32f,.74f,1.f};
         set(cap,"materialColor",tint);set(cap,"slope",(part.mesh+i)%3==0 ? -1.f : 1.f);
         glBindVertexArray(empty);glDrawArrays(GL_TRIANGLES,0,3);
         glDisable(GL_SCISSOR_TEST);glDisable(GL_STENCIL_TEST);glEnable(GL_CLIP_DISTANCE0);
@@ -463,7 +463,7 @@ void Renderer::render(const View& view, int scale) {
             glUniformMatrix4fv(modelLoc,1,GL_FALSE,value_ptr(matrix));
             vec4 tint(.035f,.095f,.15f,xray?.40f:.70f);
             if (!m.indexCount) tint = view.dark ? vec4(.78f,.92f,1,1) : vec4(.03f,.19f,.31f,1);
-            if (int(i)==view.selected) tint = view.dark ? vec4(.13f,1,.87f,1) : vec4(.0f,.28f,.31f,1);
+            if (int(i)==view.selected) tint = view.dark ? vec4(.38f,.84f,1.f,1) : vec4(0.f,.22f,.57f,1);
             glUniform4fv(colorLoc,1,value_ptr(tint));
             glBindVertexArray(m.vao[1]); glDrawArrays(GL_LINES,0,m.lineCount);
         }

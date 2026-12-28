@@ -1,5 +1,5 @@
 Name:           qinglan3d
-Version:        0.3.0
+Version:        0.4.0
 Release:        1%{?dist}
 Summary:        Offline 3D CAD and mesh viewer with a Chinese user interface
 Summary(zh_CN): 轻览 3D 离线机械模型与装配查看器
@@ -50,6 +50,9 @@ test "$(%{buildroot}%{_bindir}/%{name} --version)" = '%{name} %{version}'
 %doc %{_docdir}/%{name}/
 
 %changelog
+* Mon Dec 28 2026 Qinglan 3D <135037522+Austrust@users.noreply.github.com> - 0.4.0-1
+- Group viewer commands, add a navigation cube and show dimensions in a resizable assembly panel.
+
 * Sun Dec 27 2026 Qinglan 3D <135037522+Austrust@users.noreply.github.com> - 0.3.0-1
 - Share the model reader and viewer across Linux, Windows and macOS.
 

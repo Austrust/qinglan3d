@@ -76,7 +76,7 @@ def resources(bundle, share, temp):
     opt = bundle.prefix / 'opt'
     assets = share / 'qinglan3d'
     assets.mkdir(parents=True)
-    for name in ('QL-32.step', 'qinglan3d.svg', 'theme.css'):
+    for name in ('QL-32.step', 'QL-32.png', 'qinglan3d.svg', 'theme.css'):
         shutil.copyfile(bundle.build / 'assets' / name, assets / name)
     make_icon(share, temp)
 

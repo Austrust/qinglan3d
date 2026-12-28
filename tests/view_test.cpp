@@ -202,6 +202,18 @@ void viewerTest(const Document& d) {
     v.pan(30,-8);assert(distance(v.project(before),vec2(250,122))<.001f);
     orbitTest(d);
     v.orient(Direction::Top);
+    const float fullExtent=v.extent;
+    v.resize(596,390);
+    assert(v.project({82,36,14}).x < v.width-100*v.navigationScale());
+    assert(distance(v.project(d.bounds.center()),vec2(298,195))<.01f);
+    v.resize(1024,706);
+    assert(std::abs(v.extent-fullExtent)<.001f);
+    v.zoom(1.5f,{300,220});
+    const float manualExtent=v.extent;
+    v.resize(700,560);
+    assert(v.extent==manualExtent);
+    v.resize(1024,706);
+    v.fit();
     auto first=pickCircle(v,v.project({71,17,12}));
     auto second=pickCircle(v,v.project({71,-17,12}));
     assert(first.part==0 && second.part==0);

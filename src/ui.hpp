@@ -36,6 +36,7 @@ GdkPixbuf* logo(const std::string& file,int size);
 GtkWidget* picture(const std::string& file,int size);
 GtkWidget* button(const std::string& shape,const std::string& text,const std::string& tooltip,
                   Callback fn,bool toggle=false,const char* css=nullptr);
+GtkWidget* menuItems(const Items& items);
 void popup(GtkWidget* anchor,const Items& items,bool above=false);
 void show(GtkWidget* w,bool visible);
 bool active(GtkWidget* w);

@@ -40,6 +40,7 @@ struct View {
     glm::quat camera{1,0,0,0};
     glm::vec3 target{};
     float extent = 1;
+    glm::vec2 fittedSize{};
     float exploded = 0;
     int section = -1;
     float slice = 0.5f;
@@ -60,6 +61,7 @@ struct View {
     void pan(float dx, float dy);
     void zoom(float factor, glm::vec2 cursor);
     void resize(int w, int h);
+    float navigationScale() const;
     bool hasSelection() const { return selected >= 0 && size_t(selected) < hidden.size(); }
     float pixel() const { return extent / float(height); }
     glm::vec3 offset(size_t i) const;

@@ -23,19 +23,19 @@ std::string grouped(uint64_t n) {
 } // namespace
 
 void App::buildSidebar(Widget body) {
-    side=add(body,box(true,0,"side"));gtk_widget_set_size_request(side,272,-1);
-    auto* info=add(side,box(true,4,"file"));
-    fileName=add(info,label("","heading",true));fileType=add(info,label("","subtle",true));
-    auto* search=add(side,box(true,10,"filter"));
+    side=box(true,0,"side");gtk_widget_set_size_request(side,224,-1);
+    gtk_paned_pack1(GTK_PANED(body),side,FALSE,FALSE);
+    auto* search=add(side,box(true,6,"filter"));
     auto* row=add(search,box(false,8));add(row,label("模型结构","strong"));
     count=add(row,label("","count"));space(row);
-    add(row,button("assembly","","折叠或展开所有层级",[this]{
+    add(row,button("expand","","折叠或展开所有层级",[this]{
         auto* view=GTK_TREE_VIEW(tree);auto* path=gtk_tree_path_new_first();
         if (gtk_tree_view_row_expanded(view,path)) gtk_tree_view_collapse_all(view);else gtk_tree_view_expand_all(view);
         gtk_tree_path_free(path);
     },false,"sm"));
+    add(row,button("close","","隐藏结构树  Tab",[this]{check(sideToggle,false);},false,"sm"));
     filter=add(search,gtk_search_entry_new());
-    gtk_entry_set_placeholder_text(GTK_ENTRY(filter),"搜索零件或装配");
+    gtk_entry_set_placeholder_text(GTK_ENTRY(filter),("搜索零件或装配   "+shortcut("F")).c_str());
     on(filter,"search-changed",[this]{if (doc && !updating) populate();});
     on(filter,"stop-search",[this]{gtk_entry_set_text(GTK_ENTRY(filter),"");gtk_widget_grab_focus(gl);});
     auto* scroll=add(side,gtk_scrolled_window_new(nullptr,nullptr),true);
@@ -47,14 +47,15 @@ void App::buildSidebar(Widget body) {
     auto* tv=GTK_TREE_VIEW(tree);
     gtk_container_add(GTK_CONTAINER(scroll),tree);
     gtk_tree_view_set_headers_visible(tv,FALSE);gtk_tree_view_set_enable_search(tv,FALSE);
+    gtk_tree_view_set_enable_tree_lines(tv,TRUE);
     gtk_tree_view_set_tooltip_column(tv,Tooltip);
     auto* col=gtk_tree_view_column_new();
     auto* image=gtk_cell_renderer_pixbuf_new();auto* title=gtk_cell_renderer_text_new();
     // Each scale needs just four shared surfaces, even for very large assemblies.
     onScale(tree,[this](int scale){
         for (auto* surface:{eyeOn,eyeOff,folder,cube}) if (surface) cairo_surface_destroy(surface);
-        eyeOn=icon("eye",16,"#748c9a",scale);eyeOff=icon("hidden",16,"#b2bfc8",scale);
-        folder=icon("assembly",16,"#107c77",scale);cube=icon("cube",16,"#658299",scale);
+        eyeOn=icon("eye",16,"#607d96",scale);eyeOff=icon("hidden",16,"#96a8b7",scale);
+        folder=icon("assembly",16,"#946019",scale);cube=icon("cube",16,"#366a96",scale);
         gtk_widget_queue_draw(tree);
     });
     auto setIcon=+[](GtkTreeViewColumn* column,GtkCellRenderer* cell,GtkTreeModel* model,GtkTreeIter* row,gpointer data){
@@ -64,7 +65,7 @@ void App::buildSidebar(Widget body) {
         auto* surface=column==a.eyeColumn?(visible?a.eyeOn:a.eyeOff):(index<0?a.folder:a.cube);
         g_object_set(cell,"surface",index==-2?nullptr:surface,nullptr);
     };
-    g_object_set(title,"ellipsize",PANGO_ELLIPSIZE_END,"ypad",3,"xpad",5,nullptr);
+    g_object_set(title,"ellipsize",PANGO_ELLIPSIZE_END,"ypad",1,"xpad",5,nullptr);
     gtk_tree_view_column_pack_start(col,image,FALSE);gtk_tree_view_column_pack_start(col,title,TRUE);
     gtk_tree_view_column_set_cell_data_func(col,image,setIcon,this,nullptr);
     gtk_tree_view_column_set_attributes(col,title,"text",Name,"foreground",Foreground,"weight",Weight,nullptr);
@@ -114,11 +115,12 @@ void App::buildSidebar(Widget body) {
         else gtk_tree_view_expand_row(w,path,FALSE);
     }),this);
     auto* bar=add(side,box(false,1,"partactions"));gtk_box_set_homogeneous(GTK_BOX(bar),TRUE);
+    focusPart=add(bar,button("focus","聚焦","聚焦选中零件  Shift+F",[this]{fit(view.selected);},false,"sm"),true);
     hide=add(bar,button("hidden","隐藏","隐藏选中零件  H",[this]{hideSelected();},false,"sm"),true);
     isolate=add(bar,button("isolate","隔离","只看选中零件  I",[this]{isolateSelected();},false,"sm"),true);
     reveal=add(bar,button("eye","全部","恢复全部零件  A",[this]{showAll();},false,"sm"),true);
-    auto* props=add(side,box(true,6,"props"));
-    row=add(props,box(false,4));
+    auto* props=add(side,box(true,0,"props"));
+    row=add(props,box(false,4,"prophead"));
     sizeTitle=add(row,label("整体尺寸","strong",true),true);
     unitMenu=add(row,button("","mm  ▾","长度单位",[this]{
         if (!doc) return;
@@ -128,12 +130,16 @@ void App::buildSidebar(Widget body) {
         for (int i=0;i<4;++i) items.push_back({std::string(doc->scene.unit.empty()?"假定为":"")+unitNames[i],[this,i]{updateUnits(i);}});
         popup(unitMenu,items,true);
     },false,"sm"));
+    subject=add(props,label("","subject",true));
+    gtk_label_set_selectable(GTK_LABEL(subject),TRUE);
     const char* axisNames[]={"X","Y","Z"};const char* colors[]={"xaxis","yaxis","zaxis"};
     const char* axisTitle[]={"宽度","深度","高度"};
     for (int i=0;i<3;++i) {
-        row=add(props,box(false,9));
+        row=add(props,box(false,9,"dimension"));
         add(row,label(axisNames[i],colors[i]));add(row,label(axisTitle[i],"subtle"));space(row);
-        sizeLabel[i]=add(row,label("","num"));
+        sizeLabel[i]=add(row,label("","num",true),true);
+        gtk_label_set_xalign(GTK_LABEL(sizeLabel[i]),1);
+        gtk_label_set_selectable(GTK_LABEL(sizeLabel[i]),TRUE);
     }
     tip(props,"沿模型 X、Y、Z 轴的包围盒尺寸，由未爆炸的预览网格计算");
 }
@@ -170,7 +176,7 @@ void App::populate() {
         gtk_tree_store_set(store,&rows[i],Name,part.name.c_str(),Index,int(i),Tooltip,full.c_str(),Weight,PANGO_WEIGHT_NORMAL,-1);
         listed[i]=true; ++kept;
     }
-    text(count,std::to_string(kept));
+    text(count,std::to_string(kept)+(search.empty()?"":" / "+std::to_string(rows.size())));
     if (kept && kept<=500) gtk_tree_view_expand_all(GTK_TREE_VIEW(tree));
     else if (kept) {
         auto* path=gtk_tree_path_new_first();gtk_tree_view_expand_row(GTK_TREE_VIEW(tree),path,FALSE);gtk_tree_path_free(path);
@@ -255,13 +261,16 @@ void App::updateLabels() {
     auto bound=part?doc->boxes[view.selected]:doc->bounds;
     text(sizeTitle,part?"选中件尺寸":"整体尺寸");
     for (int i=0;i<3;++i) text(sizeLabel[i],number(bound.size()[i]*units.factor,3));
+    const auto name=utf8(std::filesystem::u8path(doc->path).filename().u8string());
+    const auto& owner=part?doc->scene.parts[view.selected].name:name;
+    text(subject,owner);tip(subject,owner);
     auto n=std::count(view.hidden.begin(),view.hidden.end(),false);
     std::string prefix=part?doc->scene.parts[view.selected].name+"   ·   ":"";
     auto geometry=doc->triangleCount?grouped(doc->triangleCount)+" 三角面":grouped(doc->lineCount)+" 线段";
     text(footerInfo,prefix+std::to_string(n)+" / "+std::to_string(view.hidden.size())+" 个零件可见   ·   "+geometry+
          (doc->scene.unit.empty() && units.label.empty()?"   ·   未注明单位":""));
     tip(footerInfo,gtk_label_get_text(GTK_LABEL(footerInfo)));
-    text(fileName,utf8(std::filesystem::u8path(doc->path).filename().u8string()));tip(fileName,utf8(doc->path));
+    text(fileName,name);tip(fileName,utf8(doc->path));
     text(fileType,doc->scene.format+"   ·   "+bytes(doc->bytes)+(history.empty()?"":"   ·   已分割"));
     text(timing,(doc->cached?std::string("缓存 "):std::string("读取 "))+std::to_string(std::lround(doc->seconds*1000))+" ms");
     tip(timing,"模型读取用时，未计入界面启动和首帧绘制");

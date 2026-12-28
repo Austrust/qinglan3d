@@ -59,7 +59,7 @@ std::string utf8(const std::string& s) {
 namespace {
 constexpr auto cacheLimit = 512ull << 20;
 constexpr auto maxEntry = cacheLimit / 2;
-fs::path cacheDir() { return fs::u8path(g_get_user_cache_dir()) / "qinglan3d" / "models"; }
+fs::path cacheDir() { return fs::u8path(g_get_user_cache_dir()) / profile / "models"; }
 
 void trimCache(uint64_t limit) {
     struct Entry { fs::path path; fs::file_time_type time; uintmax_t size; };

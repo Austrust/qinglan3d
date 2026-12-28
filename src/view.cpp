@@ -15,6 +15,7 @@ void View::reset(const Document* document) {
     reverse = measure = false;
     points.clear();
     hover = {};
+    fittedSize={};
     orient(Direction::Iso);
 }
 
@@ -36,6 +37,19 @@ void View::orient(Direction where) {
 void View::resize(int w, int h) {
     width = std::max(1,w);
     height = std::max(1,h);
+    if (!doc || fittedSize==vec2(0)) return;
+    // Fit between the corner controls, either horizontally or vertically.
+    // Reuse the last projection while dragging the panel instead of scanning the mesh.
+    const float corners=2*112*navigationScale();
+    const float fx=1.095f*fittedSize.x/std::max(1,width-60);
+    const float fy=1.095f*fittedSize.y/std::max(1,height-52);
+    const float narrow=std::max(fy,fittedSize.x/std::max(1.f,width-corners));
+    const float wide=std::max(fx,fittedSize.y/std::max(1.f,height-corners));
+    extent=std::max(doc->bounds.span()*1e-5f,height*std::min(narrow,wide));
+}
+
+float View::navigationScale() const {
+    return std::clamp(std::min(width/810.f,height/540.f),.72f,1.f);
 }
 
 vec3 View::offset(size_t i) const {
@@ -85,10 +99,8 @@ void View::fit(int only) {
         }
     }
     target += conjugate(camera) * vec3(vec2(projected.center()), 0);
-    auto sz = projected.size();
-    float pixelFit = std::max(sz.x / std::max(1, width - 60), sz.y / std::max(1, height - 98));
-    extent = std::max(doc->bounds.span() * 1e-5f, 1.095f * height * pixelFit);
-    target -= conjugate(camera) * vec3(0,22.f * pixel(),0);
+    fittedSize=vec2(projected.size());
+    resize(width,height);
 }
 
 Orbit View::beginOrbit(vec2 cursor) const {
@@ -97,6 +109,7 @@ Orbit View::beginOrbit(vec2 cursor) const {
 }
 
 void View::orbit(const Orbit& start, vec2 drag) {
+    fittedSize={};
     // Use total displacement so event coalescing and a return to the press
     // position cannot accumulate roll or drift. Both axes are screen-relative.
     const float pixels=length(drag);
@@ -109,10 +122,14 @@ void View::orbit(const Orbit& start, vec2 drag) {
     target=dvec3(start.pivot)-inverse(dquat(camera))*(dquat(start.camera)*base);
 }
 
-void View::pan(float dx, float dy) { target -= conjugate(camera) * vec3(dx * pixel(), -dy * pixel(), 0); }
+void View::pan(float dx, float dy) {
+    fittedSize={};
+    target -= conjugate(camera) * vec3(dx * pixel(), -dy * pixel(), 0);
+}
 
 void View::zoom(float factor, vec2 cursor) {
     if (!doc) return;
+    fittedSize={};
     auto world = unproject(cursor);
     auto span = doc->bounds.span();
     extent = std::clamp(extent / factor, span * 1e-5f, span * 100.f);

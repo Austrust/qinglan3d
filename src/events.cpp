@@ -100,7 +100,7 @@ void App::connectCanvas() {
         a->redraw();
     }),this);
     g_signal_connect(hud,"draw",G_CALLBACK(+[](GtkWidget*,cairo_t* cr,App* a)->gboolean{
-        drawHud(cr,a->view,a->mode,a->units,a->reading);
+        drawHud(cr,a->view,a->mode,a->units,a->reading,a->navigation);
         if (a->dragging && a->rotating) {
             auto p=a->view.project(a->orbitStart.pivot);
             cairo_new_path(cr);cairo_arc(cr,p.x,p.y,5,0,6.283185307);
@@ -122,14 +122,20 @@ void App::connectCanvas() {
         return TRUE;
     }),this);
     g_signal_connect(hud,"leave-notify-event",G_CALLBACK(+[](GtkWidget*,GdkEventCrossing*,App* a)->gboolean{
+        a->hoverNavigation({});
         if (a->view.hover.part>=0 || a->hoverTimer) a->redraw();
         return FALSE;
     }),this);
     g_signal_connect(hud,"motion-notify-event",G_CALLBACK(+[](GtkWidget*,GdkEventMotion* e,App* a)->gboolean{
         if (!a->doc) return FALSE;
         glm::vec2 p(e->x,e->y);
-        if (!a->dragButton) {a->queueHover(p,e->state&GDK_SHIFT_MASK);return FALSE;}
+        if (!a->dragButton) {
+            a->hoverNavigation(axisAt(a->view,p));
+            if (!a->navigation) a->queueHover(p,e->state&GDK_SHIFT_MASK);
+            return FALSE;
+        }
         if (!a->dragging && glm::distance(p,a->down)<3.5f) return TRUE;
+        a->hoverNavigation({});
         if (!a->dragging && a->rotating) a->orbitStart=a->view.beginOrbit(a->down);
         a->dragging=true;
         auto delta=p-a->last;a->last=p;
@@ -166,6 +172,18 @@ void App::connectCanvas() {
         if (y) a->scroll(float(std::pow(1.17,std::clamp(-y,-8.,8.))),glm::vec2(e->x,e->y));
         return TRUE;
     }),this);
+}
+
+void App::hoverNavigation(std::optional<Direction> next) {
+    if (navigation==next) return;
+    navigation=next;
+    if (auto* surface=gtk_widget_get_window(hud)) {
+        auto* cursor=next?gdk_cursor_new_from_name(gdk_window_get_display(surface),"pointer"):nullptr;
+        gdk_window_set_cursor(surface,cursor);
+        if (cursor) g_object_unref(cursor);
+    }
+    if (view.hover.part>=0 || hoverTimer) redraw();
+    else gtk_widget_queue_draw(hud);
 }
 
 bool App::selectingFace() const {
@@ -210,7 +228,7 @@ void App::queueHover(glm::vec2 p,bool shift) {
 }
 
 void App::click(glm::vec2 p,bool shift,bool twice) {
-    if (auto dir=axisAt(view,p)) {direction(int(*dir));return;}
+    if (auto dir=axisAt(view,p)) {direction(int(*dir));hoverNavigation(axisAt(view,p));return;}
     if (view.measure && featureMode(mode)) {
         bool face=selectingFace();
         auto hit=pickFeature(view,p,face);
@@ -301,7 +319,7 @@ void App::key(GdkEventKey* event,bool& used) {
             else select(-1);
             break;
         case GDK_KEY_Tab:check(sideToggle,!sidebar);break;
-        case GDK_KEY_Home:setTool(Tool::None);showAll();select(-1);direction(0);break;
+        case GDK_KEY_Home:resetView();break;
         case GDK_KEY_f:fit(shift?view.selected:-1);break;
         case GDK_KEY_a:showAll();break;
         case GDK_KEY_h:case GDK_KEY_Delete:hideSelected();break;
