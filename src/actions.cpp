@@ -201,6 +201,7 @@ void App::load(std::string path,bool refresh) {
     },[this,path](auto&& document,std::string error){
         progress({});
         if (!error.empty() || !document) {
+            if (opt.trace) std::cerr<<"load_error="<<error<<'\n';
             mainMenu();sync();message("无法打开“"+basename(path)+"”",error,true);return;
         }
         accept(std::move(document));
@@ -231,6 +232,10 @@ void App::accept(std::shared_ptr<Document> incoming) {
     }
     if (!doc->triangleCount) view.style=Style::Edges;
     populate();updateUnits(doc->scene.unit.empty()?-1:0);mainMenu();sync();
+#ifdef __APPLE__
+    // Quartz can paint before the next GTK layout pass after the sidebar appears.
+    gtk_container_check_resize(GTK_CONTAINER(window));
+#endif
     gtk_widget_grab_focus(gl);redraw();
 }
 

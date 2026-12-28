@@ -61,7 +61,10 @@ def inspect(dmg, work, env):
 def wait_frame(process, log, count):
     deadline = time.monotonic() + 40
     while process.poll() is None and time.monotonic() < deadline:
-        if log.exists() and log.read_text(errors='replace').count('first_frame_ms=') >= count:
+        report = log.read_text(errors='replace') if log.exists() else ''
+        if 'load_error=' in report:
+            raise RuntimeError(f'Viewer could not load model {count}')
+        if report.count('first_frame_ms=') >= count:
             return
         time.sleep(0.2)
     if process.poll() is None and count > 1:
@@ -101,10 +104,20 @@ def check_reopen(launch, app, model, work, env):
     with log.open('wb') as trace, subprocess.Popen(launch, cwd=work, env=env, stderr=trace) as process:
         try:
             wait_frame(process, log, 1)
-            subprocess.run(['/usr/bin/open', '-a', app, model], check=True, timeout=15)
-            wait_frame(process, log, 2)
-            if 'open_document=running' not in log.read_text(errors='replace'):
-                raise RuntimeError('Missing open-document event in the original process')
+            for index in range(3):
+                target = model if not index else work / f'第二组 装配 {index}.step'
+                if index:
+                    shutil.copyfile(model, target)
+                before = target.stat()
+                subprocess.run(['/usr/bin/open', '-a', app, target], check=True, timeout=15)
+                try:
+                    wait_frame(process, log, index + 2)
+                finally:
+                    after = target.stat()
+                    print('Finder open', index + 1, 'mtime changed:', before.st_mtime_ns != after.st_mtime_ns,
+                          'ctime changed:', before.st_ctime_ns != after.st_ctime_ns)
+                if log.read_text(errors='replace').count('open_document=running') < index + 1:
+                    raise RuntimeError('Missing open-document event in the original process')
         finally:
             print(log.read_text(errors='replace'))
             process.terminate()
