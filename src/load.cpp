@@ -85,7 +85,14 @@ void trimCache(uint64_t limit) {
     }
 }
 
-std::string keyFor(const std::string& path, bool fine, uint64_t& size) {
+struct FileKey {
+    uint64_t size = 0;
+    std::string revision; // File identity, size and last write time.
+    std::string hash;     // Also includes the metadata change time and path.
+};
+
+FileKey keyFor(const std::string& path, bool fine) {
+    FileKey key;
     std::string id = cacheVersion;
     id += fine ? ":fine:" : ":fast:";
     auto field = [&](uint64_t v) { id += std::to_string(v) + ":"; };
@@ -100,29 +107,32 @@ std::string keyFor(const std::string& path, bool fine, uint64_t& size) {
               GetFileInformationByHandleEx(file, FileBasicInfo, &basic, sizeof basic);
     CloseHandle(file);
     if (!ok || (st.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) throw std::runtime_error(unreadable);
-    size = (uint64_t(st.nFileSizeHigh) << 32) | st.nFileSizeLow;
+    key.size = (uint64_t(st.nFileSizeHigh) << 32) | st.nFileSizeLow;
     field(st.dwVolumeSerialNumber);
     field((uint64_t(st.nFileIndexHigh) << 32) | st.nFileIndexLow);
-    field(size);
+    field(key.size);
     field(basic.LastWriteTime.QuadPart);
+    key.revision = id;
     field(basic.ChangeTime.QuadPart);
 #else
     struct stat st{};
     if (stat(path.c_str(), &st) || !S_ISREG(st.st_mode) || g_access(path.c_str(), R_OK))
         throw std::runtime_error(unreadable);
-    size = st.st_size;
-    field(st.st_dev); field(st.st_ino); field(size);
+    key.size = st.st_size;
+    field(st.st_dev); field(st.st_ino); field(key.size);
 #ifdef __APPLE__
     const auto m = st.st_mtimespec, c = st.st_ctimespec;
 #else
     const auto m = st.st_mtim, c = st.st_ctim;
 #endif
-    field(m.tv_sec); field(m.tv_nsec); field(c.tv_sec); field(c.tv_nsec);
+    field(m.tv_sec); field(m.tv_nsec);
+    key.revision = id;
+    field(c.tv_sec); field(c.tv_nsec);
 #endif
-    if (!size) throw std::runtime_error("文件为空，无法显示模型。");
+    if (!key.size) throw std::runtime_error("文件为空，无法显示模型。");
     id += path;
     auto text = g_compute_checksum_for_string(G_CHECKSUM_SHA256, id.data(), id.size());
-    std::string key(text);
+    key.hash = text;
     g_free(text);
     return key;
 }
@@ -186,14 +196,13 @@ Document loadDocument(const std::string& source, bool fine, bool refresh, GCance
     using Clock = std::chrono::steady_clock;
     const auto start = Clock::now();
     const std::string path = fs::absolute(fs::u8path(source)).lexically_normal().u8string();
-    uint64_t bytes = 0;
-    auto key = keyFor(path, fine, bytes);
+    auto key = keyFor(path, fine);
     auto ext = suffix(path);
     // Formats with common external material/geometry references must be reread.
     const bool single = includes(cadFormats, ext) || ext == "sldprt" || ext == "stl" || ext == "ply" || ext == "3mf" || ext == "off";
     auto dir = cacheDir();
     bool cache = single && !g_getenv("QINGLAN3D_NO_CACHE") && !g_mkdir_with_parents(dir.u8string().c_str(), 0700);
-    auto target = dir / (key + ".qlm");
+    auto target = dir / (key.hash + ".qlm");
     Document doc;
     std::error_code ec;
     if (cache && !refresh && fs::is_regular_file(target, ec)) {
@@ -203,17 +212,29 @@ Document loadDocument(const std::string& source, bool fine, bool refresh, GCance
             fs::last_write_time(target, fs::file_time_type::clock::now(), ec);
         } catch (const std::exception&) { /* A stale or damaged entry is rebuilt below. */ }
     }
-    if (!doc.cached) {
+    for (int attempt = 0; !doc.cached; ++attempt) {
         Temporary tmp(cache ? dir : fs::u8path(g_get_tmp_dir()));
-        doc = runReader(path, tmp.path, fine, cancel);
-        if (key != keyFor(path, fine, bytes)) throw std::runtime_error("打开时文件发生变化，请重新打开。");
+        auto candidate = runReader(path, tmp.path, fine, cancel);
+        auto after = keyFor(path, fine);
+        if (after.hash != key.hash) {
+            // Finder may update metadata while opening a document. Discard that
+            // read and require a complete stable read before displaying or caching it.
+            if (attempt || after.revision != key.revision)
+                throw std::runtime_error("打开时文件发生变化，请重新打开。");
+            if (g_cancellable_is_cancelled(cancel)) throw std::runtime_error("已取消打开。");
+            key = std::move(after);
+            target = dir / (key.hash + ".qlm");
+            continue;
+        }
+        doc = std::move(candidate);
         if (cache && fs::file_size(fs::u8path(tmp.path), ec) <= maxEntry && !ec && !g_cancellable_is_cancelled(cancel)) {
             fs::rename(fs::u8path(tmp.path), target, ec);
             if (!ec) { tmp.path.clear(); trimCache(cacheLimit); }
         }
+        break;
     }
     doc.path = path;
-    doc.bytes = bytes;
+    doc.bytes = key.size;
     for (auto& part : doc.scene.parts) {
         part.name = utf8(part.name);
         part.group = utf8(part.group);
